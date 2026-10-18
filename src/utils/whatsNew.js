@@ -8,8 +8,7 @@
  * HOW TO PUBLISH A RELEASE
  * 1. Prepend a new object to RELEASES (newest first) with the next integer
  *    `version`, an ISO `date` including a timezone offset (always rendered in
- *    each viewer's local time), a one-sentence summary, and up to 5
- *    plain-English highlights (a small release can have none).
+ *    each viewer's local time), and 2-5 plain-English highlights.
  * 2. Ship it. Users get the one-time toast on their next visit, and the
  *    header Sparkles button shows an unseen dot until they open or dismiss.
  */
@@ -48,11 +47,42 @@ export const WHATS_NEW_STORAGE_KEY = "whatsNewLastSeenVersion";
 export const RELEASES = [
   {
     version: 15,
-    date: "2026-10-16T23:05:00-06:00",
-    title: "Polish throughout",
+    date: "2026-10-17T23:00:00-06:00",
+    title: "A smoother, more polished dashboard",
     summary:
-      "Dozens of small refinements make pages, schedules, directories, and imports clearer and smoother.",
-    highlights: [],
+      "Dozens of small refinements make everyday work clearer and quicker, from finding your way around to schedules, directories, and imports.",
+    highlights: [
+      {
+        icon: PanelTop,
+        title: "Easier to find your way",
+        description:
+          "Pages open at the top, each browser tab shows the page name, and the sidebar marks where you are more clearly. A collapsed sidebar now labels its icons and opens a section in one click.",
+      },
+      {
+        icon: CalendarDays,
+        title: "Schedules that read better",
+        description:
+          "Evening classes fit on the Rooms timeline, the red current-time line only appears when you're viewing today, and class times read the same way on every page.",
+      },
+      {
+        icon: Search,
+        title: "Quicker directories",
+        description:
+          "Emails and phone numbers are clickable, search boxes have room to type, and a search with no matches offers a one-click Clear Search and Filters.",
+      },
+      {
+        icon: FolderOpen,
+        title: "Clearer imports",
+        description:
+          "The Import Wizard opens with a plain summary, shows a results page when it finishes, and can create all new instructors in one click.",
+      },
+      {
+        icon: ShieldCheck,
+        title: "Safer forms, clearer messages",
+        description:
+          "Student forms no longer close if you click outside them, and messages explain problems in plain language and stay up long enough to read.",
+      },
+    ],
   },
   {
     version: 14,

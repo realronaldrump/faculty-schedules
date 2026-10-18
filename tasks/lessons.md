@@ -27,3 +27,7 @@
 - **Broad read-only audits run on Haiku.** Fan-out audit subagents use `model: "haiku"` with
   step-by-step checks (exact greps, required file:line + quoted code); verify their claims
   before reporting them.
+- **"Concise, one line" for What's New means one entry, not a one-sentence release.**
+  I shipped a release with no highlights and loosened the release test and UI to allow it.
+  Read short-request wording against the existing format (title, summary, 2-5 highlights);
+  never change a documented convention to satisfy an ambiguous phrase — ask instead.

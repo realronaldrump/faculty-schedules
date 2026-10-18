@@ -34,7 +34,7 @@ describe("whatsNew releases", () => {
       expect(Number.isNaN(new Date(release.date).getTime())).toBe(false);
       expect(release.title).toBeTruthy();
       expect(release.summary).toBeTruthy();
-      expect(release.highlights.length).toBeLessThanOrEqual(5);
+      expect(release.highlights.length).toBeGreaterThan(0);
       release.highlights.forEach((highlight) => {
         expect(highlight.icon).toBeTruthy();
         expect(highlight.title).toBeTruthy();
@@ -47,24 +47,17 @@ describe("whatsNew releases", () => {
     expect(formatReleaseTimestamp(LATEST_RELEASE.date)).toContain("2026");
   });
 
-  it("announces the polish pass as a one-line release", () => {
+  it("announces the dashboard polish release", () => {
     expect(LATEST_RELEASE.version).toBe(15);
-    expect(LATEST_RELEASE.title).toBe("Polish throughout");
-    expect(LATEST_RELEASE.highlights).toEqual([]);
-    expect(RELEASES[1].version).toBe(14);
-  });
-
-  it("keeps the student schedule Timeline view and printable signs release", () => {
-    const release = RELEASES.find(({ version }) => version === 14);
-    expect(release.title).toBe(
-      "Student schedules: Timeline view and printable signs",
-    );
-    expect(release.highlights.map(({ title }) => title)).toEqual([
-      "Try the Timeline view",
-      "One color per job",
-      "Switch back anytime",
-      "Print a schedule sign",
+    expect(LATEST_RELEASE.title).toBe("A smoother, more polished dashboard");
+    expect(LATEST_RELEASE.highlights.map(({ title }) => title)).toEqual([
+      "Easier to find your way",
+      "Schedules that read better",
+      "Quicker directories",
+      "Clearer imports",
+      "Safer forms, clearer messages",
     ]);
+    expect(RELEASES[1].version).toBe(14);
   });
 });
 

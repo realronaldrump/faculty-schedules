@@ -235,8 +235,8 @@ const BaylorSystems = () => {
           <div>
             <h3 className="font-medium text-gray-900 mb-2">Davis&apos;s Big Beautiful Dashboard Support</h3>
             <p className="text-sm text-gray-600 mb-3">
-              For questions about Davis&apos;s Big Beautiful Dashboard, contact your
-              dashboard administrator.
+              For questions about Davis&apos;s Big Beautiful Dashboard, contact Davis
+              at davis_deaton1@alumni.baylor.edu.
             </p>
             <button 
               onClick={() => navigate('/dashboard')}

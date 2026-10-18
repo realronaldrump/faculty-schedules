@@ -27,7 +27,7 @@
 - **Broad read-only audits run on Haiku.** Fan-out audit subagents use `model: "haiku"` with
   step-by-step checks (exact greps, required file:line + quoted code); verify their claims
   before reporting them.
-- **"Concise, one line" for What's New means one entry, not a one-sentence release.**
-  I shipped a release with no highlights and loosened the release test and UI to allow it.
-  Read short-request wording against the existing format (title, summary, 2-5 highlights);
-  never change a documented convention to satisfy an ambiguous phrase — ask instead.
+- **"One line" / "one entry" for What's New means one highlight item.** I first shipped a
+  release with no highlights (and loosened the test and UI for it), then one with five. The
+  user wanted a single highlight. When a short instruction could mean more than one thing,
+  ask before shipping instead of guessing twice.

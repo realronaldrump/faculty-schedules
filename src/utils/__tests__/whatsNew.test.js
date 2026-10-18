@@ -51,11 +51,7 @@ describe("whatsNew releases", () => {
     expect(LATEST_RELEASE.version).toBe(15);
     expect(LATEST_RELEASE.title).toBe("A smoother, more polished dashboard");
     expect(LATEST_RELEASE.highlights.map(({ title }) => title)).toEqual([
-      "Easier to find your way",
-      "Schedules that read better",
-      "Quicker directories",
-      "Clearer imports",
-      "Safer forms, clearer messages",
+      "Polish throughout",
     ]);
     expect(RELEASES[1].version).toBe(14);
   });

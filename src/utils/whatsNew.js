@@ -50,37 +50,13 @@ export const RELEASES = [
     date: "2026-10-17T23:00:00-06:00",
     title: "A smoother, more polished dashboard",
     summary:
-      "Dozens of small refinements make everyday work clearer and quicker, from finding your way around to schedules, directories, and imports.",
+      "Dozens of small refinements make everyday work clearer and quicker.",
     highlights: [
       {
-        icon: PanelTop,
-        title: "Easier to find your way",
+        icon: Sparkles,
+        title: "Polish throughout",
         description:
-          "Pages open at the top, each browser tab shows the page name, and the sidebar marks where you are more clearly. A collapsed sidebar now labels its icons and opens a section in one click.",
-      },
-      {
-        icon: CalendarDays,
-        title: "Schedules that read better",
-        description:
-          "Evening classes fit on the Rooms timeline, the red current-time line only appears when you're viewing today, and class times read the same way on every page.",
-      },
-      {
-        icon: Search,
-        title: "Quicker directories",
-        description:
-          "Emails and phone numbers are clickable, search boxes have room to type, and a search with no matches offers a one-click Clear Search and Filters.",
-      },
-      {
-        icon: FolderOpen,
-        title: "Clearer imports",
-        description:
-          "The Import Wizard opens with a plain summary, shows a results page when it finishes, and can create all new instructors in one click.",
-      },
-      {
-        icon: ShieldCheck,
-        title: "Safer forms, clearer messages",
-        description:
-          "Student forms no longer close if you click outside them, and messages explain problems in plain language and stay up long enough to read.",
+          "Pages open at the top, browser tabs show the page name, evening classes fit on the Rooms timeline, directories and imports are easier to use, and messages explain problems in plain language.",
       },
     ],
   },

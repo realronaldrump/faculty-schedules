@@ -135,7 +135,7 @@ live walkthrough on the emulator with synthetic data (24 sections, 12 faculty, 9
   labeled row buttons, Add Faculty focus + 208/120px email/phone fields, empty search →
   "Clear Search and Filters"; Today labels and blue "in office" dot; picker search focused.
 - vitest 524 pass (11 new), lint clean, build clean; knip's 24 unused exports all predate this.
-- What's New release 15: one entry, "A smoother, more polished dashboard", five highlights.
+- What's New release 15: "A smoother, more polished dashboard" with one highlight.
 - Screenshots of the hidden browser pane can be a stale frame (showed a faded splash); a
   second screenshot or DOM check is reliable.
 

@@ -62,7 +62,9 @@ describe("email recipients", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download CSV" }));
     expect(download.mock.calls[0][0]).toContain(alex.email);
     expect(download.mock.calls[0][0]).not.toContain(jordan.email);
+    expect(screen.getByRole("heading", { name: "1 recipient" })).toBeVisible();
     fireEvent.click(screen.getByLabelText("Include 1 hidden selection"));
+    expect(screen.getByRole("heading", { name: "2 recipients" })).toBeVisible();
     fireEvent.click(copy());
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("alex@example.edu, jr@example.edu"));
     fireEvent.click(selectAll());
@@ -83,7 +85,8 @@ describe("email recipients", () => {
 
   it("shows accurate preview counts, skips blanks and deduplicates emails", async () => {
     fireEvent.click(screen.getAllByLabelText("Select all visible people")[0]);
-    expect(screen.getByText("2 addresses · 1 duplicate · 1 missing email")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "2 recipients" })).toBeVisible();
+    expect(screen.getByText("1 duplicate · 1 missing email")).toBeVisible();
     fireEvent.click(screen.getByText("Preview recipients"));
     expect(screen.getByText("Pat · No email")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Copy Emails" }));

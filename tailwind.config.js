@@ -7,6 +7,17 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Dashboard surfaces and text
+        canvas: '#f7f8f6',
+        divider: '#dce3de',
+        muted: '#50605a',
+        ink: '#153d30',
+        sage: {
+          50: '#f3f7f3',
+          100: '#e7f0e9',
+          300: '#bdcfc5',
+          500: '#83a996',
+        },
         // Baylor University Brand Colors
         'baylor-green': {
           DEFAULT: '#154734',

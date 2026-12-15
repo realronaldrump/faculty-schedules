@@ -109,7 +109,7 @@ const buildBaseColumns = ({
   const programColumn = {
     key: 'program',
     label: 'Program',
-    headerClassName: 'w-[15%]',
+    headerClassName: 'w-[14%]',
     render: (person) => person.program?.name || '-',
     renderEdit: () => (
       <SelectDropdown
@@ -142,7 +142,7 @@ const buildBaseColumns = ({
   const jobTitleColumn = {
     key: 'jobTitle',
     label: 'Job Title',
-    headerClassName: 'w-[15%]',
+    headerClassName: 'w-[14%]',
     render: (person) => person.jobTitle || '-',
     renderEdit: () => (
       <input
@@ -167,15 +167,17 @@ const buildBaseColumns = ({
   const emailColumn = {
     key: 'email',
     label: 'Email',
-    headerClassName: 'w-[15%]',
+    headerClassName: 'w-[22%]',
     render: (person) =>
       person.email ? (
         <a
           href={`mailto:${person.email}`}
-          className="text-inherit hover:text-baylor-green hover:underline"
+          className="text-[13.5px] text-baylor-green [overflow-wrap:anywhere] hover:underline"
           onClick={(event) => event.stopPropagation()}
         >
-          {person.email}
+          {String(person.email).split("@").map((part, i) =>
+            i === 0 ? part : <span key={i}><wbr />@{part}</span>
+          )}
         </a>
       ) : (
         '-'
@@ -215,7 +217,7 @@ const buildBaseColumns = ({
   const phoneColumn = {
     key: 'phone',
     label: 'Phone',
-    headerClassName: 'w-[120px]',
+    headerClassName: 'w-[12%]',
     render: (person) => (
       <div className="flex items-center gap-2">
         {person.hasNoPhone ? (
@@ -292,7 +294,7 @@ const buildBaseColumns = ({
   const officeColumn = {
     key: 'office',
     label: 'Office',
-    headerClassName: 'w-[150px]',
+    headerClassName: 'min-w-[6rem]',
     render: (person) => {
       if (person.hasNoOffice) {
         return (
@@ -512,7 +514,6 @@ const ConfiguredPersonDirectory = (props) => {
 
   const {
     title,
-    icon,
     recordType = 'record',
     defaultSort,
     defaultFilters,
@@ -820,7 +821,7 @@ const ConfiguredPersonDirectory = (props) => {
         <button
           disabled={isSaving}
           onClick={(event) => { event.stopPropagation(); handleEdit(record); }}
-          className="p-2 text-baylor-green hover:bg-baylor-green/10 rounded-full"
+          className="rounded-md p-2 text-muted hover:bg-sage-100 hover:text-baylor-green"
           title={`Edit ${record.name || 'person'}`}
           aria-label={`Edit ${record.name || 'person'}`}
         >
@@ -829,7 +830,7 @@ const ConfiguredPersonDirectory = (props) => {
         <button
           disabled={isSaving}
           onClick={(event) => { event.stopPropagation(); handleDelete(record); }}
-          className="p-2 text-red-600 hover:bg-red-100 rounded-full"
+          className="rounded-md p-2 text-muted hover:bg-red-50 hover:text-red-700"
           title={`Delete ${record.name || 'person'}`}
           aria-label={`Delete ${record.name || 'person'}`}
         >
@@ -942,7 +943,6 @@ const ConfiguredPersonDirectory = (props) => {
       {...rest}
       type="people"
       title={title}
-      icon={icon}
       data={sortedData}
       columns={columns}
       sortConfig={sortConfig}

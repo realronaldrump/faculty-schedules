@@ -38,6 +38,9 @@ import {
 } from "../../utils/studentScheduleTimeline";
 import { trackAction } from "../../utils/activityTracking";
 
+// Keep the classic calendar header and shift columns aligned at every width.
+const WEEK_GRID = "grid grid-cols-[42px_repeat(5,minmax(0,1fr))] sm:grid-cols-[50px_repeat(5,minmax(0,1fr))]";
+
 const CALENDAR_VIEWS = [
   { id: "classic", label: "Classic" },
   { id: "timeline", label: "Timeline" },
@@ -433,24 +436,18 @@ const StudentSchedules = ({ embedded = false }) => {
                     onSelectStudent={setSelectedStudentForCard}
                   />
                 ) : (
-                  <div className="border border-gray-200 rounded-lg overflow-hidden flex flex-col gap-0.5">
-                    {/* Header - separate from grid body */}
-                    <div className="flex bg-baylor-green text-white shrink-0">
-                      <div className="w-[50px] py-2 text-xs font-medium text-center border-r border-baylor-green/50 shrink-0"></div>
+                  <div className="-mx-2 overflow-hidden rounded-lg border border-divider sm:mx-0">
+                    <div className={`${WEEK_GRID} bg-baylor-green text-white`}>
+                      <div aria-hidden="true" />
                       {DAY_ORDER.map((day) => (
-                        <div
-                          key={day}
-                          className="flex-1 py-2 text-center border-r border-baylor-green/50 last:border-r-0"
-                        >
-                          <div className="font-bold text-sm">
-                            {DAY_LABELS[day]}
-                          </div>
+                        <div key={day} className="py-2 text-center text-xs font-bold sm:text-sm">
+                          <span className="sr-only lg:not-sr-only">{DAY_LABELS[day]}</span>
+                          <span aria-hidden="true" className="lg:hidden">{DAY_LABELS[day].slice(0, 3)}</span>
                         </div>
                       ))}
                     </div>
 
-                    {/* Grid Body */}
-                    <div className="grid grid-cols-[50px_repeat(5,1fr)]">
+                    <div className={WEEK_GRID}>
                       {/* Time Column */}
                       <div className="border-r border-gray-200 bg-gray-50">
                         {Array.from(
@@ -461,7 +458,7 @@ const StudentSchedules = ({ embedded = false }) => {
                               className="border-b border-gray-100 text-2xs text-gray-700 text-right pr-1 flex items-start justify-end"
                               style={{ height: `${HOUR_HEIGHT}px` }}
                             >
-                              <span className="mt-[-0.5em]">
+                              <span className={i === 0 ? "mt-0.5" : "-mt-[0.5em]"}>
                                 {formatTime((START_HOUR + i) * 60)}
                               </span>
                             </div>
@@ -538,9 +535,9 @@ const StudentSchedules = ({ embedded = false }) => {
                                   }
                                   title={`${event.student.name}\n${formatTime(event.startMinutes)} - ${formatTime(event.endMinutes)}\n${event.assignment.jobTitle || ""}`}
                                 >
-                                  <div className="px-1.5 py-0.5 h-full flex flex-col justify-center overflow-hidden">
+                                  <div className="flex h-full flex-col justify-center overflow-hidden px-0.5 py-0.5 sm:px-1.5">
                                     <div
-                                      className="font-semibold text-xs leading-tight text-gray-900"
+                                      className="text-[11px] font-semibold leading-tight text-gray-900 [overflow-wrap:anywhere] sm:text-xs"
                                     >
                                       {event.student.name}
                                     </div>

@@ -13,14 +13,14 @@
  * @param {string} props.className - Extra classes for the wrapper
  */
 const PageHeader = ({ title, subtitle, actions, children, className = "" }) => (
-  <div className={`flex flex-wrap items-start justify-between gap-4 mb-6 ${className}`}>
+  <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-6 ${className}`}>
     <div className="min-w-0">
-      <h1 className="text-2xl font-bold text-baylor-green mb-1">{title}</h1>
-      {subtitle && <p className="text-gray-600">{subtitle}</p>}
+      <h1 className="mb-0 text-2xl font-bold text-ink sm:text-[28px]">{title}</h1>
+      {subtitle && <p className="mt-1 text-gray-600">{subtitle}</p>}
       {children}
     </div>
     {actions && (
-      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
+      <div className="flex max-w-full flex-wrap items-center gap-2">
         {actions}
       </div>
     )}

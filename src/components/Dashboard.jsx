@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, Star, ChevronRight, HelpCircle } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
@@ -18,30 +18,24 @@ const SectionCard = ({ section, isOpen, onToggle, isFirst, isPinned, onNavigate,
 
   return (
     <details
-      className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden group/card transition-all duration-200 hover:shadow-md hover:border-baylor-green/20"
+      className="group/card overflow-hidden rounded-lg border border-divider bg-white transition-colors hover:border-sage-500"
       open={isOpen}
       onToggle={(event) => onToggle(section.id, event.currentTarget.open)}
     >
       <summary
         data-tutorial={isFirst ? "section-card" : undefined}
         data-tutorial-ready={isFirst ? isOpen : undefined}
-        className="cursor-pointer list-none [&::-webkit-details-marker]:hidden"
+        className="cursor-pointer list-none transition-colors hover:bg-sage-50 focus-visible:outline-offset-[-3px] [&::-webkit-details-marker]:hidden"
       >
-        <div className="flex items-start justify-between gap-4 p-5">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 rounded-lg bg-baylor-green/10 p-2.5 group-hover/card:bg-baylor-gold/15 transition-all">
-              <SectionIcon className="h-5 w-5 text-baylor-green transition-colors" />
-            </div>
+        <div className="flex min-h-[78px] items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-4">
+            <SectionIcon className="h-5 w-5 shrink-0 text-baylor-green" strokeWidth={1.75} />
             <div>
-              <h3 className="text-sm font-semibold text-gray-800">
-                {section.label}
-              </h3>
-              <p className="mt-0.5 text-xs text-gray-600">
-                {section.description}
-              </p>
+              <h3 className="mb-0 text-base font-bold text-ink">{section.label}</h3>
+              <p className="mt-0.5 text-[13px] leading-5 text-muted">{section.description}</p>
             </div>
           </div>
-          <ChevronRight className="mt-1.5 h-4 w-4 text-gray-300 transition-all duration-200 group-open/card:rotate-90 group-hover/card:text-baylor-green/40" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted transition-transform group-open/card:rotate-90" />
         </div>
       </summary>
       <div className="border-t border-gray-50 divide-y divide-gray-50">
@@ -53,22 +47,20 @@ const SectionCard = ({ section, isOpen, onToggle, isFirst, isPinned, onNavigate,
             <div key={item.id} className="flex items-stretch group/item">
               <button
                 onClick={() => onNavigate(item.path)}
-                className="flex flex-1 items-start gap-3 px-5 py-3.5 text-left hover:bg-gray-50/80 transition-colors"
+                className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left hover:bg-sage-50 transition-colors"
               >
-                <div className="mt-0.5 rounded-lg bg-gray-100/50 p-2 group-hover/item:bg-baylor-gold/10 transition-colors">
-                  <ItemIcon className="h-4 w-4 text-gray-500 group-hover/item:text-baylor-gold transition-colors" />
-                </div>
+                <ItemIcon className="mt-1 h-4 w-4 shrink-0 text-muted" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-sm font-medium text-gray-700">
                       {item.label}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-sm text-gray-600 truncate">
+                  <p className="mt-0.5 text-sm text-muted">
                     {item.description}
                   </p>
                 </div>
-                <ChevronRight className="mt-1 h-4 w-4 text-gray-200 group-hover/item:text-baylor-gold/60 transition-colors" />
+                <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted" />
               </button>
               <button
                 data-tutorial={
@@ -77,7 +69,7 @@ const SectionCard = ({ section, isOpen, onToggle, isFirst, isPinned, onNavigate,
                     : undefined
                 }
                 onClick={(event) => onPinToggle(event, item.id)}
-                className="flex items-center px-4 text-gray-300 hover:text-baylor-gold transition-colors"
+                className="flex items-center px-4 text-muted hover:text-baylor-green hover:bg-sage-50 transition-colors"
                 aria-pressed={pinned}
                 title={pinned ? "Unpin" : "Pin for quick access"}
               >
@@ -98,6 +90,24 @@ const Dashboard = () => {
   const { user, userProfile, isOwner, delegated, verified } = useAuth();
   const { pinnedPages, togglePinPage, isPinned } = useUI();
   const [searchQuery, setSearchQuery] = useState("");
+  const searchRef = useRef(null);
+
+  useEffect(() => {
+    const focusSearch = (event) => {
+      if (
+        event.key !== "/" || event.defaultPrevented || event.isComposing ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+        event.target.isContentEditable ||
+        event.target.closest?.('input, textarea, select, [role="textbox"], [role="combobox"], [role="menu"]') ||
+        document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="listbox"], [data-tutorial-active]')
+      ) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    document.addEventListener("keydown", focusSearch);
+    return () => document.removeEventListener("keydown", focusSearch);
+  }, []);
+
   const [openSectionIds, setOpenSectionIds] = useState(() => new Set());
   const handleSectionToggle = useCallback((sectionId, open) => {
     setOpenSectionIds((current) => {
@@ -229,22 +239,16 @@ const Dashboard = () => {
   );
 
   return (
-    <div className="space-y-6">
-      <header className="relative -mx-4 md:-mx-6 -mt-6 px-6 md:px-8 pt-8 pb-6 bg-gradient-to-br from-baylor-green to-baylor-green/90 rounded-b-2xl overflow-hidden">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-baylor-gold" />
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-baylor-gold/90">
-              {userProfile?.welcome ? "Welcome" : "Welcome back"}{firstName ? `, ${firstName}` : ""}
-            </p>
-            <h1 className="text-2xl font-semibold text-white mt-1">
-              What are you looking for?
-            </h1>
-          </div>
+    <div className="space-y-5">
+      <header className="-mx-4 -mt-6 border-t-2 border-[#e7b23f] bg-baylor-green px-4 py-[18px] md:-mx-6 md:px-7">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="mb-0 min-w-0 break-words text-xl font-bold text-white sm:text-[26px]">
+            {userProfile?.welcome ? "Welcome" : "Welcome back"}{firstName ? `, ${firstName}` : ""}
+          </h1>
           <button
             data-tutorial="help-button"
             onClick={() => handleNavigate("/help/tutorials")}
-            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-white/90 bg-white/10 hover:bg-white/20 rounded-md transition-all"
+            className="flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-white/30 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
             title="View tutorials and help"
           >
             <HelpCircle className="h-5 w-5" />
@@ -261,6 +265,8 @@ const Dashboard = () => {
           </label>
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
           <input
+            ref={searchRef}
+            aria-keyshortcuts="/"
             id="dashboard-search"
             data-tutorial="global-search"
             type="text"
@@ -268,22 +274,27 @@ const Dashboard = () => {
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={handleSearchKeyDown}
-            className="w-full rounded-xl border border-gray-200 bg-white py-3.5 pl-12 pr-4 text-sm text-gray-900 placeholder:text-gray-400 focus:border-baylor-green focus:outline-none focus:ring-2 focus:ring-baylor-green/20 shadow-sm transition-all"
+            className="peer h-[50px] w-full rounded-lg border border-sage-300 bg-white pl-12 pr-12 text-base text-ink placeholder:text-muted transition-colors focus:border-baylor-green focus:outline-none focus:ring-2 focus:ring-baylor-green/20"
           />
+          {!searchQuery && (
+            <kbd aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 hidden h-6 w-6 -translate-y-1/2 rounded border border-divider bg-canvas text-center font-sans text-sm leading-6 text-muted peer-focus:hidden [@media(hover:hover)_and_(pointer:fine)]:block">
+              /
+            </kbd>
+          )}
         </div>
 
         {searchQuery.trim().length > 0 && (
           <div
             data-tutorial="search-results"
-            className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden"
+            className="overflow-hidden rounded-lg border border-divider bg-white"
           >
-            <div className="px-5 py-3 text-xs font-medium text-gray-400 border-b border-gray-50 bg-gray-50/30">
+            <div className="px-5 py-3 text-sm font-semibold text-muted border-b border-divider bg-sage-50">
               Search results
             </div>
             <div className="divide-y divide-gray-50">
               {searchResults.length === 0 ? (
                 <div className="px-5 py-8 text-sm text-gray-600 text-center">
-                  No matches found. Try a different keyword or browse below.
+                  No matches found.
                 </div>
               ) : (
                 searchResults.map((item) => {
@@ -298,9 +309,7 @@ const Dashboard = () => {
                         }}
                         className="flex flex-1 items-start gap-3 px-5 py-4 text-left hover:bg-gray-50/80 transition-colors"
                       >
-                        <div className="mt-0.5 rounded-lg bg-baylor-green/5 p-2 group-hover:bg-baylor-gold/10 transition-colors">
-                          <ItemIcon className="h-4 w-4 text-baylor-green group-hover:text-baylor-gold transition-colors" />
-                        </div>
+                        <ItemIcon className="mt-1 h-4 w-4 shrink-0 text-baylor-green" />
                         <div className="flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-semibold text-gray-800">
@@ -314,11 +323,11 @@ const Dashboard = () => {
                             {item.description}
                           </p>
                         </div>
-                        <ChevronRight className="mt-1 h-4 w-4 text-gray-200 group-hover:text-baylor-gold transition-colors" />
+                        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted" />
                       </button>
                       <button
                         onClick={(event) => handlePinToggle(event, item.id)}
-                        className="flex items-center px-4 text-gray-300 hover:text-baylor-gold transition-colors"
+                        className="flex items-center px-4 text-muted hover:text-baylor-green hover:bg-sage-50 transition-colors"
                         aria-pressed={pinned}
                         title={pinned ? "Unpin" : "Pin"}
                       >
@@ -341,36 +350,31 @@ const Dashboard = () => {
           aria-label="Pinned destinations"
           className="space-y-2"
         >
-          <div className="flex items-center gap-2">
-            <Star className="h-3.5 w-3.5 text-baylor-gold fill-current" />
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              Your shortcuts
-            </h2>
-          </div>
+          <h2 className="mb-0 text-lg font-bold leading-6 text-ink">Your shortcuts</h2>
           <div className="flex flex-wrap gap-2">
             {pinnedItems.map((item) => {
               const ItemIcon = item.icon;
               return (
                 <div
                   key={item.id}
-                  className="group flex items-center gap-2 bg-white rounded-lg border border-gray-200 shadow-sm hover:border-baylor-gold/50 hover:shadow-md transition-all"
+                  className="flex max-w-full items-stretch rounded-lg border border-divider bg-white transition-colors hover:border-sage-500 hover:bg-sage-50"
                 >
                   <button
                     onClick={() => handleNavigate(item.path)}
-                    className="flex items-center gap-2 pl-3 py-2 pr-1 text-sm transition-colors"
+                    className="flex min-h-11 items-center gap-2 pl-3 py-2 text-left text-sm text-baylor-green"
                   >
-                    <ItemIcon className="h-4 w-4 text-baylor-green/70 group-hover:text-baylor-gold transition-colors" />
-                    <span className="font-medium text-gray-700 group-hover:text-gray-900">
+                    <ItemIcon className="h-4 w-4 shrink-0 text-muted" />
+                    <span className="font-semibold">
                       {item.label}
                     </span>
                   </button>
                   <button
                     onClick={(event) => handlePinToggle(event, item.id)}
-                    className="pr-2.5 py-2 text-baylor-gold/40 hover:text-baylor-gold transition-colors"
+                    className="px-2.5 text-muted transition-colors hover:text-baylor-green [@media(pointer:coarse)]:min-w-11"
                     aria-pressed
                     title="Unpin"
                   >
-                    <Star className="h-3 w-3 fill-current" />
+                    <Star className="mx-auto h-3.5 w-3.5" />
                   </button>
                 </div>
               );
@@ -379,17 +383,11 @@ const Dashboard = () => {
         </section>
       )}
 
-      <section aria-label="Browse by section" className="space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="h-px flex-1 bg-gray-200"></div>
-          <h2 className="text-xs font-semibold text-gray-600 uppercase tracking-wider px-2">
-            Explore
-          </h2>
-          <div className="h-px flex-1 bg-gray-200"></div>
-        </div>
+      <section aria-label="Browse by section" className="space-y-2">
+        <h2 className="mb-0 text-lg font-bold leading-6 text-ink">All sections</h2>
         <div
           data-tutorial="explore-sections"
-          className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2"
+          className="grid grid-cols-1 items-start gap-x-3.5 gap-y-2.5 lg:grid-cols-2"
         >
           {navigationSections.map((section, sectionIndex) => (
             <SectionCard

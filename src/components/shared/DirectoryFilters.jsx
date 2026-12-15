@@ -19,8 +19,8 @@ const DirectorySearchBar = ({
     placeholder = 'Search directory…'
 }) => {
     return (
-        <div className="flex min-w-0 max-w-full items-center gap-2 sm:gap-4">
-            <div className="relative min-w-0">
+        <div className="flex min-w-0 max-w-full basis-full grow items-center gap-2 sm:basis-80 sm:gap-4">
+            <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 <input
                     type="search"
@@ -31,16 +31,16 @@ const DirectorySearchBar = ({
                     onKeyDown={(e) => {
                         if (e.key === 'Escape' && filterText) onFilterTextChange('');
                     }}
-                    className="w-full pl-10 p-2 border border-gray-300 rounded-lg focus:ring-baylor-green focus:border-baylor-green"
+                    className="min-h-11 w-full rounded-lg border border-sage-300 p-2 pl-10 text-ink placeholder:text-muted focus:border-baylor-green focus:ring-baylor-green"
                 />
             </div>
             <button
                 type="button"
                 onClick={onToggleFilters}
                 aria-expanded={Boolean(showFilters)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg transition-colors ${showFilters
-                        ? 'bg-baylor-green text-white'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                className={`btn-secondary px-3 ${showFilters
+                        ? 'border-sage-500 bg-sage-100'
+                        : ''
                     }`}
             >
                 <Filter size={16} />

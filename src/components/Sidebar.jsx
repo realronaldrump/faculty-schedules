@@ -32,6 +32,17 @@ const pathMatchesCurrent = (path, currentPage, currentTarget) => {
   return getPathnamePart(normalized) === currentPage;
 };
 
+// A direct link may open a page near the bottom of a long menu. Move only
+// the sidebar, and only when the current page first appears outside the view.
+const revealCurrentPage = (button) => {
+  if (!button) return;
+  const menu = button.closest("nav");
+  const view = menu.getBoundingClientRect();
+  const row = button.getBoundingClientRect();
+  if (row.bottom > view.bottom) menu.scrollTop += row.bottom - view.bottom + 12;
+  else if (row.top < view.top) menu.scrollTop -= view.top - row.top + 12;
+};
+
 const NAV_ITEM_CLASS = {
   active: "nav-item-active",
   current: "nav-item-current",
@@ -160,25 +171,27 @@ const Sidebar = ({
 
   return (
     <div
-      className={`sidebar transition-all duration-300 ${collapsed ? "w-16" : "w-72"} flex flex-col min-h-screen h-screen sticky top-0`}
+      className={`sidebar max-w-full transition-[width] duration-200 ${collapsed ? "w-16" : "w-72"} flex flex-col min-h-screen h-screen sticky top-0`}
     >
-      {/* Professional University Header */}
-      <div className={`sidebar-header ${collapsed ? "px-3 py-4" : "p-6"}`}>
+      <div className={`sidebar-header ${collapsed ? "px-2" : "px-3 sm:px-5"}`}>
         <div
           className={`flex items-center ${collapsed ? "justify-center" : "justify-between"}`}
         >
           {!collapsed && (
             <div className="sidebar-brand">
-              <div className="sidebar-logo">
-                <span className="text-white font-bold text-sm">
-                  HSD
-                </span>
-              </div>
+              <svg
+                className="h-10 w-8 shrink-0 fill-white"
+                viewBox="191 155 35 44"
+                role="img"
+                aria-label="Baylor University"
+              >
+                <use href="/brand/hsd-brand-mark-horizontal-green.svg#interlocking-bu" />
+              </svg>
               <div>
-                <div className="sidebar-title text-lg font-bold text-white">
+                <div className="sidebar-title">
                   HSD Dashboard
                 </div>
-                <div className="sidebar-subtitle text-sm text-baylor-gold/80 mt-1">
+                <div className="sidebar-subtitle">
                   {selectedSemester || "Select Semester"}
                 </div>
               </div>
@@ -187,7 +200,7 @@ const Sidebar = ({
           <button
             type="button"
             onClick={onClose || onToggleCollapse}
-            className="p-2 hover:bg-white/10 rounded-lg transition-colors text-white/80 hover:text-white"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/10 hover:text-white"
             title={toggleLabel}
             aria-label={toggleLabel}
           >
@@ -198,10 +211,10 @@ const Sidebar = ({
 
       {/* Professional Navigation */}
       <nav className="flex-1 overflow-y-auto py-4 baylor-scrollbar">
-        <div className="space-y-1 px-4">
+        <div className={collapsed ? "space-y-1 px-1.5" : "space-y-1 px-4"}>
           {/* Pinned Items */}
           {!collapsed && pinnedPages.length > 0 && (
-            <div className="space-y-1 mb-4">
+            <div className="mb-4 flex flex-col items-stretch space-y-1">
               <div className="px-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
                 Pinned
               </div>
@@ -216,7 +229,7 @@ const Sidebar = ({
                     onClick={() => {
                       onNavigate(item.path);
                     }}
-                    className={`nav-sub-item w-full ${isCurrentPage(item.path) ? "nav-sub-item-active" : "nav-sub-item-inactive"}`}
+                    className={`nav-sub-item ${isCurrentPage(item.path) ? "font-bold text-baylor-green" : "nav-sub-item-inactive"}`}
                   >
                     <Icon size={16} className="mr-2" />
                     <span className="text-sm">
@@ -247,8 +260,7 @@ const Sidebar = ({
             const sectionIsCurrent = hasChildren
               ? visibleChildren.some((child) => isActive(child.path))
               : isActive(item.path || item.id);
-            // An open section only tints itself; its current page carries the
-            // strong highlight. Collapsed, the section icon is all that shows.
+            // With the sidebar expanded, highlight the current page within its section.
             const navItemState = !sectionIsCurrent
               ? "inactive"
               : hasChildren && !collapsed
@@ -274,6 +286,7 @@ const Sidebar = ({
                   className={`nav-item group w-full ${NAV_ITEM_CLASS[navItemState]}`}
                   aria-label={collapsed ? item.label : undefined}
                   aria-expanded={hasChildren && !collapsed ? isExpanded : undefined}
+                  ref={!hasChildren && sectionIsCurrent ? revealCurrentPage : undefined}
                   aria-current={!hasChildren && sectionIsCurrent ? "page" : undefined}
                   onMouseEnter={collapsed ? (event) => showCollapsedTip(event, item.label) : undefined}
                   onMouseLeave={collapsed ? hideCollapsedTip : undefined}
@@ -287,11 +300,11 @@ const Sidebar = ({
                         ? "text-white"
                         : navItemState === "current"
                           ? "text-baylor-green"
-                          : "text-gray-500 group-hover:text-baylor-green"
+                          : "text-muted group-hover:text-baylor-green"
                         }`}
                     />
                     {!collapsed && (
-                      <span className="font-medium text-sm">
+                      <span className="text-sm">
                         {item.label}
                       </span>
                     )}
@@ -330,9 +343,10 @@ const Sidebar = ({
                         visibleSidebarChildren.some((sidebarChild) =>
                           isSidebarChildCurrent(sidebarChild, child.path),
                         );
+                      const childIsCurrent = !hasSidebarChildren && isCurrentPage(child.path);
                       const childClassName =
                         hasSidebarChildren && childIsActive
-                          ? "bg-baylor-green/5 text-baylor-green font-medium"
+                          ? "text-baylor-green font-semibold"
                           : isCurrentPage(child.path)
                             ? "nav-sub-item-active"
                             : "nav-sub-item-inactive";
@@ -345,11 +359,8 @@ const Sidebar = ({
                                 onNavigate(child.path);
                               }}
                               className={`nav-sub-item flex-1 min-w-0 text-left ${childClassName}`}
-                              aria-current={
-                                !hasSidebarChildren && isCurrentPage(child.path)
-                                  ? "page"
-                                  : undefined
-                              }
+                              ref={childIsCurrent ? revealCurrentPage : undefined}
+                              aria-current={childIsCurrent ? "page" : undefined}
                             >
                               <span className="text-sm truncate">
                                 {child.label}
@@ -418,10 +429,9 @@ const Sidebar = ({
                                     onClick={() => {
                                       onNavigate(sidebarChild.path);
                                     }}
-                                    className={`nav-sub-item w-full text-left ${sidebarChildIsCurrent ? "nav-sub-item-active" : "nav-sub-item-inactive"}`}
-                                    aria-current={
-                                      sidebarChildIsCurrent ? "page" : undefined
-                                    }
+                                    className={`nav-sub-item w-[calc(100%-0.75rem)] text-left ${sidebarChildIsCurrent ? "nav-sub-item-active" : "nav-sub-item-inactive"}`}
+                                    ref={sidebarChildIsCurrent ? revealCurrentPage : undefined}
+                                    aria-current={sidebarChildIsCurrent ? "page" : undefined}
                                   >
                                     <span className="text-sm">
                                       {sidebarChild.label}
@@ -443,7 +453,7 @@ const Sidebar = ({
       </nav>
 
       {/* Professional Footer */}
-      <div className="border-t border-gray-200 p-4 mt-auto">
+      <div className="mt-auto border-t border-divider px-4 py-3">
         {!collapsed ? (
           <div className="text-center space-y-1">
             <div className="text-xs font-medium text-baylor-green">

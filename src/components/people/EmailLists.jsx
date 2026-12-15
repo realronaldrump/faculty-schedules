@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
-import { Search, Filter, X, ChevronDown, Loader2, Users, GraduationCap, Settings, Wifi, Save, Edit2, Trash2, FolderOpen, Play } from "lucide-react";
+import { Search, Filter, X, ChevronDown, Loader2, Users, GraduationCap, Wifi, Save, Edit2, Trash2, FolderOpen } from "lucide-react";
+import PeoplePageHeader from "./PeoplePageHeader";
+import ResponsiveTableScroll from "../shared/ResponsiveTableScroll";
 import RecipientPanel from "./email-lists/RecipientPanel";
 import { getStudentStatusForSemester } from "../../utils/studentWorkers";
 import { withTeachingAssignments } from "../../utils/teachingAssignments";
@@ -37,7 +39,7 @@ import SelectDropdown from "../SelectDropdown";
 import { toLocalISODate } from "../../utils/timeUtils";
 import { getUserFacingErrorMessage } from "../../utils/errorMessages";
 
-const EmailLists = ({ embedded = false }) => {
+const EmailLists = ({ hubTabs }) => {
   const {
     facultyData = [],
     staffData = [],
@@ -563,7 +565,6 @@ const EmailLists = ({ embedded = false }) => {
       });
     }
 
-    // Remove the automatic exclusion. Instead, use the filter state:
     if (showOnlyWithCourses) {
       filtered = filtered.filter((person) => {
         if (person.roleType === "faculty" || person.roleType === "both") {
@@ -851,132 +852,64 @@ const EmailLists = ({ embedded = false }) => {
   );
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-3">
-            {embedded ? (
-              <h2 className="text-xl font-semibold text-gray-900">
-                Email Lists
-              </h2>
-            ) : (
-              <h1 className="text-2xl font-bold text-gray-900">Email Lists</h1>
-            )}
-            <HelpTooltip
-              content="Create custom email lists for faculty, staff, and student workers using clear, practical filters."
-              position="right"
-              variant="help"
-            />
-          </div>
-          <p className="text-gray-600 mt-1">
-            Filter and select faculty and staff to create email lists for any
-            email client
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Start Tutorial Button */}
-          <button
-            onClick={handleStartTutorial}
-            className="flex items-center gap-2 px-3 py-1.5 text-sm text-baylor-green border border-baylor-green rounded-lg hover:bg-baylor-green/5 transition-colors"
-            title="Learn how to use Email Lists"
-          >
-            <Play className="w-4 h-4" />
-            Tutorial
-          </button>
-          {activeFilterCount > 0 && (
-            <div className="flex items-center text-sm text-baylor-green">
-              <Filter className="w-4 h-4 mr-1" />
-              <span className="font-medium">
-                {activeFilterCount} filter{activeFilterCount !== 1 ? "s" : ""}{" "}
-                active
-              </span>
-            </div>
-          )}
-          <div className="flex items-center space-x-2">
-            <Users className="w-5 h-5 text-gray-500" />
-            <span className="text-sm text-gray-600">
-              {selection.visible.length} of {isStudentList ? filteredStudentData.length : filteredData.length} selected
-              {selection.hidden.length > 0 && " · " + selection.hidden.length + " hidden"}
-            </span>
-          </div>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PeoplePageHeader title="Email Lists" tabs={hubTabs} onTutorial={handleStartTutorial} />
 
-      {/* Tab Selectors */}
-      <div data-tutorial="audience-tabs">
-        <div className="border-b border-gray-200 mb-4">
-          <nav className="-mb-px flex flex-wrap gap-x-4" aria-label="Email audiences">
+      <div className="flex flex-wrap items-center gap-2" data-tutorial="audience-tabs">
+        <nav className="flex flex-wrap gap-1.5" aria-label="Email audiences">
+          {[
+            { id: "faculty-staff", label: "Faculty & Staff", icon: Users },
+            { id: "student-workers", label: "Student Workers", icon: GraduationCap },
+          ].map(({ id, label, icon: Icon }) => (
             <button
-              aria-pressed={activeTab === "faculty-staff"}
-              onClick={() => setActiveTab("faculty-staff")}
-              className={`${
-                activeTab === "faculty-staff"
-                  ? "border-baylor-green text-baylor-green"
-                  : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2`}
+              key={id}
+              aria-pressed={activeTab === id}
+              onClick={() => setActiveTab(id)}
+              className="flex min-h-11 items-center gap-1.5 rounded-md border border-transparent px-2 text-sm text-muted transition-colors hover:border-sage-300 aria-pressed:border-sage-500 aria-pressed:bg-sage-100 aria-pressed:font-bold aria-pressed:text-ink sm:px-3.5"
             >
-              <Users className="w-4 h-4" />
-              Faculty & Staff
+              <Icon size={16} />
+              {label}
             </button>
-            <button
-              aria-pressed={activeTab === "student-workers"}
-              onClick={() => setActiveTab("student-workers")}
-              className={`${
-                activeTab === "student-workers"
-                  ? "border-baylor-green text-baylor-green"
-                  : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2`}
-            >
-              <GraduationCap className="w-4 h-4" />
-              Student Workers
-            </button>
-          </nav>
-        </div>
+          ))}
+        </nav>
+        <HelpTooltip
+          content="Select recipients, then copy their addresses or download a CSV."
+          position="bottom"
+          variant="help"
+        />
+        {activeFilterCount > 0 && (
+          <span className="text-sm text-muted">{pluralize(activeFilterCount, "filter")} active</span>
+        )}
       </div>
 
       {/* Faculty & Staff Content */}
       {activeTab === "faculty-staff" && (
         <>
-          {/* Default Filters Notice */}
-          {isDefaultFilters && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-3">
-              <div className="flex-shrink-0 w-5 h-5 rounded-full bg-amber-400 text-white flex items-center justify-center text-xs font-bold mt-0.5">
-                !
-              </div>
-              <div className="text-sm text-amber-800">
-                Adjuncts are excluded.
-              </div>
-            </div>
-          )}
-
-          {/* Search and Filters */}
-          <div className="bg-white rounded-lg border border-gray-200 p-4 space-y-4">
-            <div className="flex flex-wrap items-center gap-4">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
               {/* Search keeps a usable width; the controls wrap below it when space runs out. */}
               <div className="relative min-w-[min(100%,18rem)] flex-1" data-tutorial="search-input">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                 <input
                   type="search"
                   aria-label="Search people"
-                  placeholder="Search by name, email, title, office, or role…"
+                  placeholder="Search name, email or office…"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
+                  className="min-h-11 w-full rounded-lg border border-sage-300 py-2 pl-10 pr-4 text-ink placeholder:text-muted focus:border-baylor-green focus:ring-2 focus:ring-baylor-green"
                 />
               </div>
 
               {/* Saved Presets */}
               <div
-                className="flex items-center space-x-2"
+                className="min-w-0 max-w-full"
                 data-tutorial="preset-dropdown"
               >
-                <FolderOpen className="w-4 h-4 text-gray-500" />
                 <SelectDropdown
                   value={selectedPresetId}
                   aria-label="Load preset"
                   onChange={(e) => handleLoadPreset(e.target.value)}
-                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-baylor-green focus:border-baylor-green min-w-[180px]"
+                  className="w-[180px] max-w-full rounded-lg border border-sage-300 px-3 py-2 text-sm focus:border-baylor-green focus:ring-2 focus:ring-baylor-green"
                 >
                   <option value="">Load preset…</option>
                   {presetsLoading ? (
@@ -1011,7 +944,7 @@ const EmailLists = ({ embedded = false }) => {
                 />
                 <span>Exclude Adjuncts</span>
                 <HelpTooltip
-                  content="Adjunct faculty are part-time instructors. They are hidden by default because most communications are for full-time faculty."
+                  content="Uncheck to include adjunct faculty."
                   position="bottom"
                   variant="help"
                 />
@@ -1020,17 +953,14 @@ const EmailLists = ({ embedded = false }) => {
               {/* Filter Toggle */}
               <button
                 onClick={() => setShowFilters(!showFilters)}
-                className={`flex items-center px-4 py-2 border rounded-lg transition-colors ${
-                  showFilters
-                    ? "bg-baylor-green text-white border-baylor-green"
-                    : "border-gray-300 text-gray-700 hover:bg-gray-50"
-                }`}
+                aria-expanded={showFilters}
+                className="btn-secondary px-3 font-medium aria-expanded:border-sage-500 aria-expanded:bg-sage-100"
                 data-tutorial="advanced-filters-btn"
               >
-                <Settings className="w-4 h-4 mr-2" />
+                <Filter size={16} />
                 Filters
                 <ChevronDown
-                  className={`w-4 h-4 ml-2 transition-transform ${showFilters ? "rotate-180" : ""}`}
+                  className={`w-4 h-4 transition-transform ${showFilters ? "rotate-180" : ""}`}
                 />
               </button>
 
@@ -1042,9 +972,9 @@ const EmailLists = ({ embedded = false }) => {
                   selectedPeople.length === 0 &&
                   !selectedPresetId
                 }
-                className="flex items-center px-3 py-2 text-sm text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white disabled:text-gray-400"
+                className="btn-secondary gap-1 px-3 font-medium"
               >
-                <X className="w-4 h-4 mr-1" />
+                <X className="h-4 w-4" />
                 Clear All
               </button>
             </div>
@@ -1228,13 +1158,10 @@ const EmailLists = ({ embedded = false }) => {
             )}
           </div>
 
-          {recipientPanel}
-
-          {/* People List */}
-          <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-            {/* Course count filter UI */}
-            <div className="px-4 py-3 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-6">
+          <div className="rounded-lg border border-divider bg-white">
+            {recipientPanel}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
@@ -1242,10 +1169,10 @@ const EmailLists = ({ embedded = false }) => {
                     onChange={(e) => setShowOnlyWithCourses(e.target.checked)}
                     className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
                   />
-                  Only show faculty with at least 1 course
+                  Hide faculty without courses
                 </label>
                 {sortConfig.key === "name" && (
-                  <div className="hidden md:flex items-center gap-2 text-sm">
+                  <div className="flex items-center gap-2 text-sm">
                     <span className="text-gray-600">Sort by:</span>
                     <div className="flex rounded-lg border border-gray-300 overflow-hidden">
                       <button
@@ -1292,7 +1219,7 @@ const EmailLists = ({ embedded = false }) => {
                     Select All ({pluralize(filteredData.length, "person", "people")})
                   </span>
                   <HelpTooltip
-                    content="Click to select/deselect all people in the current filtered list. Only selected people will be included in your email export."
+                    content="Select or clear everyone in this view."
                     position="right"
                     variant="help"
                   />
@@ -1301,8 +1228,8 @@ const EmailLists = ({ embedded = false }) => {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="university-table min-w-full">
+            <ResponsiveTableScroll label="Email list" className="rounded-b-lg">
+              <table className="university-table recipient-table">
                 <thead>
                   <tr>
                     <th scope="col" className="table-header-cell w-12">
@@ -1353,11 +1280,11 @@ const EmailLists = ({ embedded = false }) => {
                       <td className="table-cell whitespace-nowrap">
                         <button
                           onClick={() => setSelectedFacultyForCard(person)}
-                          className="font-medium text-gray-900 hover:text-baylor-green text-left hover:underline"
+                          className="person-name text-left hover:underline"
                         >
                           {person.name}
                         </button>
-                        <div className="text-sm text-gray-500">
+                        <div className="text-[13px] text-muted">
                           {person.email || "No email"}
                         </div>
                       </td>
@@ -1370,31 +1297,20 @@ const EmailLists = ({ embedded = false }) => {
                         </div>
                       </td>
                       <td className="table-cell whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                              person.isAdjunct
-                                ? "bg-purple-100 text-purple-800"
-                                : person.roleType === "faculty"
-                                  ? "bg-baylor-green/10 text-baylor-green"
-                                  : person.roleType === "staff"
-                                    ? "bg-green-100 text-green-800"
-                                    : "bg-baylor-gold/20 text-baylor-gold"
-                            }`}
-                          >
-                            {person.isAdjunct ? "Adjunct" : person.role}
-                          </span>
+                        <div className="flex items-center gap-2 divide-x divide-sage-300 text-[13px] text-baylor-green [&>span+span]:pl-2">
+                          <span>{person.isAdjunct ? "Adjunct" : person.role}</span>
                           {(person.directorAssignments || []).map(
                             (assignment) => (
                               <DirectorRoleBadge
                                 key={`${assignment.programId}-${assignment.role}`}
                                 role={assignment.role}
                                 programName={assignment.programName}
+                                plain
                               />
                             ),
                           )}
                           {person.isRemote && (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-link-green/10 text-link-green">
+                            <span className="inline-flex items-center">
                               <Wifi size={12} className="mr-1" />
                               Remote
                             </span>
@@ -1402,7 +1318,7 @@ const EmailLists = ({ embedded = false }) => {
                           {(person.roleType === "faculty" ||
                             person.roleType === "both") &&
                             person.courseCount > 0 && (
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-baylor-green/10 text-baylor-green">
+                              <span>
                                 {person.courseCount} course
                                 {person.courseCount !== 1 ? "s" : ""}
                               </span>
@@ -1413,14 +1329,11 @@ const EmailLists = ({ embedded = false }) => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableScroll>
             {filteredData.length === 0 && (
               <div className="p-8 text-center text-gray-500 border-t border-gray-200">
                 <Users className="w-12 h-12 mx-auto mb-4 text-gray-300" />
-                <p>No people match your current filters.</p>
-                <p className="text-sm mt-2">
-                  Try adjusting your search or filter criteria.
-                </p>
+                <p>No matches.</p>
                 <button
                   type="button"
                   onClick={clearFilters}
@@ -1497,7 +1410,7 @@ const EmailLists = ({ embedded = false }) => {
       {activeTab === "student-workers" && (
         <>
           {/* Student Filters */}
-          <div className="bg-white rounded-lg border border-gray-200 p-4 space-y-4">
+          <div className="space-y-4">
             <div className="flex items-center gap-4">
               {/* Search */}
               <div className="flex-1 relative">
@@ -1580,12 +1493,9 @@ const EmailLists = ({ embedded = false }) => {
             />
             Include inactive, ended and upcoming workers
           </label>
-          {recipientPanel}
-
-          {/* Student List Table */}
-          <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-            {/* Header Select All */}
-            <div className="px-6 py-3 bg-gray-50 border-b border-gray-200 flex items-center">
+          <div className="rounded-lg border border-divider bg-white">
+            {recipientPanel}
+            <div className="flex items-center px-4 py-3">
               <input
                 type="checkbox"
                 aria-label="Select all visible student workers"
@@ -1602,8 +1512,8 @@ const EmailLists = ({ embedded = false }) => {
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="university-table min-w-full">
+            <ResponsiveTableScroll label="Email list" className="rounded-b-lg">
+              <table className="university-table recipient-table">
                 <thead>
                   <tr>
                     <th scope="col" className="table-header-cell">
@@ -1636,7 +1546,7 @@ const EmailLists = ({ embedded = false }) => {
                         />
                       </td>
                       <td className="table-cell">
-                        <div className="font-medium text-gray-900">
+                        <div className="person-name">
                           {student.name}
                           {!student.employment.isActive && (
                             <span className="ml-2 text-xs text-amber-900">{student.employment.status}</span>
@@ -1673,7 +1583,7 @@ const EmailLists = ({ embedded = false }) => {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableScroll>
           </div>
         </>
       )}

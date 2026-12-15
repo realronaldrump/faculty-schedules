@@ -1,13 +1,11 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  GraduationCap,
   Search,
   Plus,
   Filter,
   Download,
   BarChart3,
-  ArrowRight,
 } from "lucide-react";
 import MultiSelectDropdown from "./MultiSelectDropdown";
 import FacultyContactCard from "./FacultyContactCard";
@@ -19,11 +17,7 @@ import StatusBadge from "./student/StatusBadge";
 import {
   Edit,
   Trash2,
-  Mail,
-  Phone,
   PhoneOff,
-  Clock,
-  Briefcase,
 } from "lucide-react";
 import {
   calculateWeeklyHoursFromSchedule,
@@ -724,18 +718,11 @@ const StudentDirectory = () => {
       label: "Name",
       headerClassName: "w-[20%]",
       render: (student) => (
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-baylor-green/10 flex items-center justify-center flex-shrink-0">
-            <Briefcase size={16} className="text-baylor-green" />
-          </div>
-          <div>
-            <p className="font-medium text-gray-900">{student.name}</p>
-            {student.startDate && (
-              <p className="text-xs text-gray-500">
-                Started {formatStudentWorkerDate(student.startDate)}
-              </p>
-            )}
-          </div>
+        <div>
+          <p className="person-name">{student.name}</p>
+          {student.startDate && (
+            <p className="text-xs text-muted">Started {formatStudentWorkerDate(student.startDate)}</p>
+          )}
         </div>
       ),
     },
@@ -770,10 +757,7 @@ const StudentDirectory = () => {
       label: "Email",
       headerClassName: "w-[20%]",
       render: (student) => (
-        <div className="flex items-center gap-2">
-          <Mail size={16} className="text-gray-400" />
-          <span className="text-gray-700">{student.email || "-"}</span>
-        </div>
+        <span className="text-[13.5px] [overflow-wrap:anywhere]">{student.email || "-"}</span>
       ),
     },
     {
@@ -788,12 +772,7 @@ const StudentDirectory = () => {
               <span className="text-gray-500">No phone</span>
             </>
           ) : (
-            <>
-              <Phone size={16} className="text-gray-400" />
-              <span className="text-gray-700">
-                {formatPhoneNumber(student.phone) || "-"}
-              </span>
-            </>
+            <span className="whitespace-nowrap">{formatPhoneNumber(student.phone) || "-"}</span>
           )}
         </div>
       ),
@@ -801,9 +780,8 @@ const StudentDirectory = () => {
     {
       key: "schedule",
       label: "Schedule",
-      headerClassName: "w-[25%]",
+      headerClassName: "w-[15%]",
       render: (student) => {
-        const titles = getStudentJobTitles(student);
         // Count only jobs that overlap the selected semester, so a job that
         // ended before it began doesn't inflate this semester's hours.
         const totalHours = (student.jobs || [])
@@ -815,21 +793,7 @@ const StudentDirectory = () => {
             0,
           );
 
-        return (
-          <div>
-            <div className="flex items-center gap-2">
-              <Clock size={16} className="text-gray-400" />
-              <span className="text-gray-700">
-                {totalHours > 0 ? `${totalHours.toFixed(1)} hrs/week` : "-"}
-              </span>
-            </div>
-            {titles.length > 0 && (
-              <p className="text-xs text-gray-500 mt-1">
-                {titles.length === 1 ? titles[0] : titles.join(" + ")}
-              </p>
-            )}
-          </div>
-        );
+        return totalHours > 0 ? `${totalHours.toFixed(1)} hrs/week` : "-";
       },
     },
     {
@@ -847,9 +811,8 @@ const StudentDirectory = () => {
     <>
       <PersonDirectory
         type="people"
-        countLabel=""
-        title="Student Directory"
-        icon={GraduationCap}
+        countLabel="students"
+        title="Student directory"
         data={filteredAndSortedData}
         columns={columns}
         sortConfig={sortConfig}
@@ -863,7 +826,7 @@ const StudentDirectory = () => {
         onClearFilters={clearAllFilters}
         useHtmlTable={true}
         searchNode={
-          <div className="relative min-w-[220px]">
+          <div className="relative min-w-[min(100%,220px)] flex-1">
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
               size={18}
@@ -877,11 +840,11 @@ const StudentDirectory = () => {
               onKeyDown={(e) => {
                 if (e.key === "Escape" && filterText) setFilterText("");
               }}
-              className="w-full pl-10 p-2 border border-gray-300 rounded-lg focus:ring-baylor-green focus:border-baylor-green"
+              className="min-h-11 w-full rounded-lg border border-sage-300 p-2 pl-10 text-ink placeholder:text-muted focus:border-baylor-green"
             />
           </div>
         }
-        trailingActions={
+        leadingActions={
           <>
             <div className="min-w-[200px]">
               <MultiSelectDropdown
@@ -905,15 +868,13 @@ const StudentDirectory = () => {
             </div>
             <button
               onClick={() => setShowFilters(!showFilters)}
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg transition-colors ${showFilters
-                ? "bg-baylor-green text-white"
-                : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                }`}
+              aria-expanded={showFilters}
+              className="btn-secondary px-3 aria-expanded:border-sage-500 aria-expanded:bg-sage-100"
             >
               <Filter size={16} />
               Filters
             </button>
-            <div className="flex items-center gap-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 text-sm">
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -941,9 +902,16 @@ const StudentDirectory = () => {
                 Include outside semester
               </label>
             </div>
+          </>
+        }
+        trailingActions={
+          <>
+            <button type="button" onClick={goToAnalyticsPage} className="btn-secondary">
+              <BarChart3 size={18} /> View payroll
+            </button>
             <button
               onClick={exportToCSV}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              className="btn-secondary"
             >
               <Download size={18} />
               Export CSV
@@ -1017,36 +985,6 @@ const StudentDirectory = () => {
             </div>
           </div>
         }
-        bodyTop={
-          <>
-            {/* Analytics Banner */}
-            <div className="mb-6">
-              <div className="flex flex-col gap-3 rounded-lg border border-baylor-gold/60 bg-baylor-gold/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="rounded-full bg-baylor-gold/20 p-2 text-baylor-gold">
-                    <BarChart3 className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-baylor-green">
-                      Student payroll
-                    </p>
-                    <p className="text-sm text-gray-700">
-                      Review scheduled hours and estimated wages.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={goToAnalyticsPage}
-                  className="inline-flex items-center gap-2 self-start rounded-lg bg-baylor-green px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-baylor-green/90"
-                >
-                  View payroll
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          </>
-        }
         bodyBottom={
           <>
             {/* Contact Card Modal */}
@@ -1093,7 +1031,7 @@ const StudentDirectory = () => {
                   e.stopPropagation();
                   setEditingStudent(student);
                 }}
-                className="p-2 text-baylor-green hover:bg-baylor-green/10 rounded-full transition-colors"
+                className="rounded-md p-2 text-muted transition-colors hover:bg-sage-100 hover:text-baylor-green"
                 title={`Edit ${student.name || "student"}`}
                 aria-label={`Edit ${student.name || "student"}`}
               >
@@ -1104,7 +1042,7 @@ const StudentDirectory = () => {
                   e.stopPropagation();
                   confirmDelete(student);
                 }}
-                className="p-2 text-red-600 hover:bg-red-100 rounded-full transition-colors"
+                className="rounded-md p-2 text-muted transition-colors hover:bg-red-50 hover:text-red-700"
                 title={`Delete ${student.name || "student"}`}
                 aria-label={`Delete ${student.name || "student"}`}
               >

@@ -6,7 +6,6 @@ const UniversalDirectory = ({
   type = 'directory',
   countLabel,
   title,
-  icon: Icon,
   data = [],
   columns = [],
   sortConfig,
@@ -60,32 +59,38 @@ const UniversalDirectory = ({
 
   return (
     <div className="space-y-6">
-      <div className="min-w-0 bg-white border border-gray-200 rounded-lg shadow-sm p-3 sm:p-6">
-        <div className="flex flex-wrap justify-between items-center gap-x-4 gap-y-3 mb-4 pb-2 border-b border-gray-200">
-          <h2 className="text-lg sm:text-xl font-serif font-semibold text-baylor-green flex items-center">
-            {Icon && <Icon className="mr-2 text-baylor-gold" size={20} />}
-            {title || `${type[0].toUpperCase()}${type.slice(1)} Directory`} ({count}{resolvedCountLabel ? ` ${resolvedCountLabel}` : ''})
+      <div className="min-w-0 rounded-lg border border-divider bg-white px-3 pt-4 sm:px-[18px]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="mb-0 flex flex-wrap items-center gap-x-3 text-lg font-bold text-ink sm:text-[21px]">
+            {title || `${type[0].toUpperCase()}${type.slice(1)} directory`}
+            <span className="text-sm font-normal tracking-normal text-muted">
+              {count}{resolvedCountLabel ? ` ${resolvedCountLabel}` : ''}
+            </span>
           </h2>
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3 sm:justify-end">
-            {leadingActions}
-            {showNameToggle && (
-              <NameSortToggle
-                show={showNameToggle}
-                nameSort={nameSort}
-                onNameSortChange={onNameSortChange}
-              />
-            )}
-            {searchNode || (showSearch && (
-              <DirectorySearchBar
-                filterText={filterText}
-                onFilterTextChange={onFilterTextChange}
-                showFilters={showFilters}
-                onToggleFilters={onToggleFilters}
-                placeholder={searchPlaceholder}
-              />
-            ))}
-            {trailingActions}
-          </div>
+          {trailingActions && (
+            <div className="flex max-w-full flex-wrap items-center gap-2">
+              {trailingActions}
+            </div>
+          )}
+        </div>
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
+          {searchNode || (showSearch && (
+            <DirectorySearchBar
+              filterText={filterText}
+              onFilterTextChange={onFilterTextChange}
+              showFilters={showFilters}
+              onToggleFilters={onToggleFilters}
+              placeholder={searchPlaceholder}
+            />
+          ))}
+          {showNameToggle && (
+            <NameSortToggle
+              show={showNameToggle}
+              nameSort={nameSort}
+              onNameSortChange={onNameSortChange}
+            />
+          )}
+          {leadingActions}
         </div>
 
         <DirectoryFiltersPanel isOpen={!!showFilters} onClearAll={onClearFilters}>

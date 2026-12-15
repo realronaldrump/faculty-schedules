@@ -32,14 +32,14 @@ const SortableHeader = ({
         >
             <button
                 type="button"
-                className="flex min-h-11 items-center gap-2 transition-colors hover:text-baylor-green/80 sm:min-h-0"
+                className="flex min-h-11 items-center gap-1 transition-colors hover:text-baylor-green/80 sm:min-h-0"
                 onClick={() => onSort(columnKey)}
             >
                 {label}
                 <DirectionIcon
                     size={14}
                     aria-hidden="true"
-                    className={isSorted ? 'text-baylor-green' : 'text-gray-400'}
+                    className={isSorted ? 'text-baylor-green' : 'text-muted'}
                 />
             </button>
         </Component>

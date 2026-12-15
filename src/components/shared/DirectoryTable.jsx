@@ -22,8 +22,8 @@ const DirectoryTable = ({
     rowKeyField = 'id'
 }) => {
     return (
-        <ResponsiveTableScroll label="Directory table">
-            <table className="university-table">
+        <ResponsiveTableScroll label="Directory table" className="-mx-3 rounded-b-lg sm:-mx-[18px]">
+            <table className="university-table directory-table">
                 <thead>
                     <tr>
                         {columns.map((col) => (
@@ -73,7 +73,7 @@ const DirectoryTable = ({
                                     {columns.map((col) => (
                                         <td
                                             key={col.key}
-                                            className={`px-4 py-3 whitespace-nowrap ${col.className || ''} ${onRowClick && !isEditing ? 'cursor-pointer' : ''}`}
+                                            className={`${col.className || ''} ${onRowClick && !isEditing ? 'cursor-pointer' : ''}`}
                                             onClick={() => {
                                                 if (onRowClick && !isEditing) {
                                                     onRowClick(record);
@@ -87,7 +87,7 @@ const DirectoryTable = ({
                                         </td>
                                     ))}
                                     {renderActions && (
-                                        <td className="px-4 py-3 whitespace-nowrap text-right">
+                                        <td className="whitespace-nowrap text-right">
                                             <div className="flex justify-end gap-1">
                                                 {renderActions(record, isEditing)}
                                             </div>

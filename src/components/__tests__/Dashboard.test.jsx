@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, fireEvent, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "../Dashboard";
 
 const navigateMock = vi.fn();
@@ -27,6 +27,8 @@ vi.mock("../../contexts/UIContext", () => ({
   }),
 }));
 
+afterEach(cleanup);
+
 describe("Dashboard", () => {
   beforeEach(() => {
     navigateMock.mockClear();
@@ -37,9 +39,31 @@ describe("Dashboard", () => {
     render(<Dashboard />);
 
     expect(
-      screen.getByRole("heading", { name: /what are you looking for\?/i }),
+      screen.getByRole("heading", { name: "Welcome back, Alex", level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/search destinations/i)).toBeInTheDocument();
+  });
+
+  it("focuses dashboard search with / without taking over text entry or dialogs", () => {
+    const { unmount } = render(<><Dashboard /><textarea aria-label="Notes" /></>);
+    const search = screen.getByLabelText(/search destinations/i);
+    expect(fireEvent.keyDown(document.body, { key: "/", ctrlKey: true })).toBe(true);
+    expect(search).not.toHaveFocus();
+    expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(false);
+    expect(search).toHaveFocus();
+    expect(fireEvent.keyDown(search, { key: "/" })).toBe(true);
+    const notes = screen.getByLabelText("Notes");
+    notes.focus();
+    fireEvent.keyDown(notes, { key: "/" });
+    expect(notes).toHaveFocus();
+    const dialog = document.createElement("dialog");
+    dialog.open = true;
+    document.body.append(dialog);
+    expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
+    expect(search).not.toHaveFocus();
+    dialog.remove();
+    unmount();
+    expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
   });
 
   it("filters destinations based on search", () => {

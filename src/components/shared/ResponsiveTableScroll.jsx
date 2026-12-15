@@ -6,12 +6,12 @@ import { MoveHorizontal } from "lucide-react";
  */
 const ResponsiveTableScroll = ({ children, className = "", label = "Data table" }) => (
   <div className="relative">
-    <div className="mb-2 flex items-center gap-2 text-xs text-gray-500 sm:hidden">
+    <div className="my-2 flex items-center gap-2 pl-1 text-xs text-muted sm:hidden">
       <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
-      <span>Swipe horizontally to see all columns</span>
+      <span>Swipe for more columns</span>
     </div>
     <div
-      className={`baylor-scrollbar overflow-x-auto overscroll-x-contain ${className}`}
+      className={`table-scroll baylor-scrollbar overflow-auto overscroll-x-contain ${className}`}
       tabIndex={0}
       role="region"
       aria-label={`${label}; horizontally scrollable on smaller screens`}

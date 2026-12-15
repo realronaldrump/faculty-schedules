@@ -109,7 +109,18 @@ try {
   await page.locator("#email").fill(email);
   await page.locator("#password").fill("local-" + tag);
   await button("Sign in").click();
-  await page.locator("#dashboard-search").waitFor();
+  const dashboardSearch = page.locator("#dashboard-search");
+  await dashboardSearch.waitFor();
+  const brand = page.locator(".sidebar-brand");
+  await brand.getByText("HSD Dashboard", { exact: true }).waitFor();
+  await brand.getByText(term.term, { exact: true }).waitFor();
+  await page.waitForFunction(() => {
+    const mark = document.querySelector('.sidebar-brand svg[role="img"]');
+    return mark?.getBBox().width > 0 && getComputedStyle(mark).fill === "rgb(255, 255, 255)";
+  });
+  await page.keyboard.press("/");
+  assert.ok(await dashboardSearch.evaluate((field) => field === document.activeElement));
+  console.log("Baylor mark, selected semester and dashboard search shortcut passed.");
   await open("/people/email-lists");
   const search = page.getByLabel("Search people");
   await search.fill(teacher.lastName);

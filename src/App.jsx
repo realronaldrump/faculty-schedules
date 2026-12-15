@@ -213,7 +213,7 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="min-h-screen bg-canvas flex">
       {/* Desktop Sidebar */}
       <div className="hidden md:block">
         <Sidebar
@@ -260,7 +260,7 @@ function App() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
-        <header className="bg-white border-b border-gray-200 shadow-sm">
+        <header className="border-b border-divider bg-white">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:px-6 md:py-4">
             {/* Left: Mobile menu + Breadcrumb */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">

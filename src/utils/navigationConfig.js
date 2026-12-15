@@ -30,7 +30,7 @@ const sections = [
     id: "home",
     label: "Home",
     icon: Home,
-    description: "Launchpad and live views.",
+    description: "Dashboard and Today",
     children: [
       {
         id: "dashboard",
@@ -54,7 +54,7 @@ const sections = [
     id: "people",
     label: "People",
     icon: Users,
-    description: "Directory and people records.",
+    description: "Directory, email lists and offices",
     children: [
       {
         id: "people-directory",
@@ -102,7 +102,7 @@ const sections = [
     id: "workflows",
     label: "Workflows",
     icon: ClipboardList,
-    description: "Formal workflows and approvals.",
+    description: "Personnel action forms",
     children: [
       {
         id: "paf-workflow",
@@ -118,7 +118,7 @@ const sections = [
     id: "courses",
     label: "Courses",
     icon: GraduationCap,
-    description: "Course browsing and management.",
+    description: "Browse and manage classes",
     children: [
       {
         id: "course-browser",
@@ -142,7 +142,7 @@ const sections = [
     id: "scheduling",
     label: "Scheduling",
     icon: Calendar,
-    description: "Rooms, faculty, and student workers.",
+    description: "Faculty, rooms and student workers",
     children: [
       {
         id: "faculty-schedules",
@@ -250,7 +250,7 @@ const sections = [
     id: "analytics",
     label: "Analytics",
     icon: BarChart3,
-    description: "Insights and reporting.",
+    description: "Enrollment, capacity and semester comparisons",
     children: [
       {
         id: "department-insights",
@@ -291,7 +291,7 @@ const sections = [
     id: "help",
     label: "Help & Resources",
     icon: BookOpen,
-    description: "Guides and reference materials.",
+    description: "Tutorials, Baylor systems and acronyms",
     children: [
       {
         id: "help",
@@ -323,7 +323,7 @@ const sections = [
     id: "facilities",
     label: "Facilities",
     icon: Building,
-    description: "Spaces, buildings, and temperature.",
+    description: "Spaces, buildings and temperature",
     children: [
       {
         id: "space-management",
@@ -355,7 +355,7 @@ const sections = [
     id: "administration",
     label: "Administration",
     icon: Shield,
-    description: "Imports, configuration, and access.",
+    description: "Imports, settings and recent changes",
     children: [
       {
         id: "smart-import",

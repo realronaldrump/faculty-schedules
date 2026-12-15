@@ -24,6 +24,7 @@ const shot = async (page, name) => {
 };
 const btn = (page, name) => page.getByRole("button", { name, exact: true });
 const title = (page, name) => page.getByRole("heading", { name, exact: true });
+const dashboard = (page) => page.getByRole("heading", { name: /^Welcome back(, .+)?$/, level: 1 });
 async function pageAt(path, width = 390) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(12000);
@@ -111,11 +112,11 @@ try {
   ]);
   const member = await pageAt("/admin/user-activity");
   await login(member, "member");
-  await title(member, "What are you looking for?").waitFor();
+  await dashboard(member).waitFor();
   assert.equal(new URL(member.url()).pathname, "/dashboard");
   await btn(member, "Later").click();
   await member.reload();
-  await title(member, "What are you looking for?").waitFor();
+  await dashboard(member).waitFor();
   assert.equal(await btn(member, "Later").count(), 0);
   await member.getByLabel("Search destinations").fill("access requests");
   assert.equal(await member.getByText("Access Requests", { exact: true }).count(), 0);
@@ -128,9 +129,19 @@ try {
   await verify(agent, "delegate");
   await btn(agent, "Grant access").waitFor();
   await agent.goto(origin + "/admin/accounts");
-  await title(agent, "What are you looking for?").waitFor();
+  await dashboard(agent).waitFor();
   await agent.goto(origin + "/admin/access-requests");
   await btn(agent, "Grant access").waitFor();
+  await btn(agent, "Open menu").click();
+  const activePage = agent.getByRole("dialog").locator('nav [aria-current="page"]');
+  await activePage.waitFor();
+  assert.match(await activePage.innerText(), /Access Requests/);
+  assert.ok(await activePage.evaluate((button) => {
+    const menu = button.closest("nav").getBoundingClientRect();
+    const row = button.getBoundingClientRect();
+    return row.top >= menu.top && row.bottom <= menu.bottom;
+  }), "The active page should be visible when the sidebar opens");
+  await btn(agent, "Close menu").click();
   await shot(agent, "access");
   await btn(agent, "Grant access").click();
   await agent.locator("#access-find").fill("Staff" + tag);
@@ -158,7 +169,7 @@ try {
   await btn(staff, "Skip tour").click();
   await title(staff, "Getting started").waitFor({ state: "hidden" });
   await staff.reload();
-  await title(staff, "What are you looking for?").waitFor();
+  await dashboard(staff).waitFor();
   assert.equal(await title(staff, "Getting started").count(), 0);
   console.log("Verified invitation and persistent welcome dismissal passed");
 
@@ -225,7 +236,7 @@ try {
   const delegateRow = owner.getByText(addr("delegate"), { exact: true }).locator("..").locator("..");
   await btn(delegateRow, "Remove approvals").click();
   await btn(owner.getByRole("dialog"), "Remove approvals").click();
-  await title(agent, "What are you looking for?").waitFor();
+  await dashboard(agent).waitFor();
   assert.equal((await db.collection("users").doc(delegateId).get()).data().approverGrant, undefined);
   console.log("Disabled account, password recovery and live revocation passed");
   assert.deepEqual(errors, []);

@@ -13,17 +13,16 @@ export default function RecipientPanel({
   const { contacts, duplicates, missing } = previewEmailContacts(rows);
   const hiddenIds = new Set(hidden.map((person) => person.id));
   const details = [
-    pluralize(contacts.length, "address", "addresses"),
     duplicates.length && pluralize(duplicates.length, "duplicate"),
     missing.length && (missing.length + " missing email"),
   ].filter(Boolean).join(" · ");
 
   return (
-    <section aria-label="Recipients" className="rounded-lg border border-gray-200 bg-white p-4">
+    <section aria-label="Recipients" className="rounded-t-lg border-b border-divider bg-[#edf4ef] px-4 py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div aria-live="polite">
-          <h3 className="font-semibold text-gray-900">{visible.length} selected in view</h3>
-          <p className="text-sm text-gray-600">{details}</p>
+          <h3 className="mb-0 text-lg font-bold text-ink">{pluralize(contacts.length, "recipient")}</h3>
+          {details && <p className="text-sm text-amber-900">{details}</p>}
           {hidden.length > 0 && (
             <label className="mt-2 flex items-center gap-2 text-sm font-medium text-amber-900">
               <input type="checkbox" checked={includeHidden} onChange={(event) => setIncludeHidden(event.target.checked)} />
@@ -31,7 +30,7 @@ export default function RecipientPanel({
             </label>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3" data-tutorial="export-buttons">
+        <div className="flex max-w-full flex-wrap items-center gap-2.5" data-tutorial="export-buttons">
           <div data-tutorial="outlook-version" className="flex items-center gap-2">
             <span className="text-sm text-gray-600">Outlook</span>
             <SelectDropdown
@@ -63,7 +62,7 @@ export default function RecipientPanel({
         </div>
       </div>
       {(visible.length > 0 || hidden.length > 0) && (
-        <details className="mt-3 border-t pt-3 text-sm">
+        <details className="mt-1 text-[13px]">
           <summary className="cursor-pointer font-medium text-baylor-green">Preview recipients</summary>
           <ul className="mt-2 max-h-56 overflow-y-auto break-words">
             {contacts.map((person) => (

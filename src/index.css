@@ -143,6 +143,10 @@
 }
 
 @layer components {
+  input[type="checkbox"] {
+    accent-color: var(--baylorGreen);
+  }
+
   /* University System Header */
   .university-header {
     @apply bg-gradient-to-r from-baylor-green to-baylor-green/90 text-white shadow-lg;
@@ -166,9 +170,8 @@
   }
 
   /* Professional Card System */
-  /* Static by default; clickable cards add their own hover:shadow-md. */
   .university-card {
-    @apply bg-white rounded-xl shadow-sm border border-gray-200/80 overflow-hidden transition-all duration-200;
+    @apply bg-white rounded-lg border border-divider overflow-hidden transition-colors;
   }
 
   .university-card-header {
@@ -194,7 +197,7 @@
   }
 
   .metric-card:hover {
-    @apply shadow-lg transform scale-[1.02] border-baylor-green/20;
+    @apply bg-sage-50 border-sage-500;
   }
 
   .metric-value {
@@ -212,39 +215,39 @@
   }
 
   .metric-icon {
-    @apply p-3 bg-baylor-green/10 rounded-lg group-hover:bg-baylor-green/20 transition-colors;
+    @apply p-2 text-baylor-green;
   }
 
   /* Professional Buttons
      One consistent medium size (px-4 py-2) across every variant so buttons
      read as one family. Use the -sm variants for compact/inline contexts. */
   .btn-primary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 hover:shadow-md shadow-sm transition-all duration-200 font-semibold text-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 transition-colors font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
   .btn-secondary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-white text-baylor-green border border-baylor-green rounded-lg hover:bg-baylor-green/5 shadow-sm transition-all duration-200 font-semibold text-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-white text-baylor-green border border-sage-300 rounded-lg hover:border-sage-500 hover:bg-sage-50 transition-colors font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
   .btn-accent {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-baylor-gold text-baylor-green rounded-lg hover:bg-baylor-gold/90 hover:shadow-md shadow-sm transition-all duration-200 font-semibold text-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-baylor-gold text-baylor-green rounded-lg hover:bg-baylor-gold/90 transition-colors font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
   .btn-ghost {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 text-gray-600 hover:text-baylor-green hover:bg-gray-50 rounded-lg transition-colors font-medium text-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 text-gray-600 hover:text-baylor-green hover:bg-gray-50 rounded-lg transition-colors font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
   .btn-danger {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 shadow-sm transition-all duration-200 font-semibold text-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
   .btn-primary-sm {
-    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 transition-colors font-semibold text-xs shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 transition-colors font-semibold text-xs disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
@@ -258,24 +261,24 @@
   }
 
   .btn-icon-primary {
-    @apply inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg text-baylor-green hover:bg-baylor-green/10 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg text-baylor-green hover:bg-baylor-green/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-icon-secondary {
-    @apply inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-icon-danger {
-    @apply inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg text-red-600 hover:bg-red-100 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg text-red-600 hover:bg-red-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-danger-sm {
-    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors font-semibold text-xs shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors font-semibold text-xs disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
   .btn-secondary-sm {
-    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white text-baylor-green border border-baylor-green rounded-lg hover:bg-baylor-green/5 transition-colors font-semibold text-xs shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white text-baylor-green border border-sage-300 rounded-lg hover:border-sage-500 hover:bg-sage-50 transition-colors font-semibold text-xs disabled:opacity-50 disabled:cursor-not-allowed;
     font-family: "calluna", Georgia, serif;
   }
 
@@ -304,7 +307,7 @@
   /* Shared Dropdown System */
   .app-dropdown-trigger,
   .app-dropdown-input {
-    @apply flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm font-medium text-gray-900 shadow-sm transition-colors hover:bg-gray-50 focus:border-baylor-green focus:outline-none focus:ring-2 focus:ring-baylor-green/20 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm font-medium text-gray-900 transition-colors hover:bg-sage-50 focus:border-baylor-green focus:outline-none focus:ring-2 focus:ring-baylor-green/20 disabled:cursor-not-allowed disabled:opacity-60;
     font-family: "calluna", Georgia, serif;
   }
 
@@ -361,7 +364,7 @@
 
   /* Professional Tables */
   .university-table {
-    @apply w-full border-collapse bg-white text-sm;
+    @apply w-full border-collapse bg-white text-sm lining-nums tabular-nums;
   }
 
   .table-header-cell {
@@ -374,16 +377,15 @@
   }
 
   .university-table thead {
-    @apply bg-gray-50 border-b border-gray-200;
+    @apply border-y border-divider bg-sage-50;
   }
 
   .university-table th {
-    @apply px-4 py-3 text-left text-sm font-semibold text-baylor-green;
-    font-family: "calluna", Georgia, serif;
+    @apply px-4 py-2.5 text-left text-[13px] font-semibold text-baylor-green;
   }
 
   .university-table td {
-    @apply px-4 py-3 text-sm text-gray-900 border-b border-gray-100 align-top;
+    @apply px-4 py-2.5 text-sm text-[#25372f] border-b border-[#e9ede9] align-middle;
   }
 
   .university-table tbody tr {
@@ -391,7 +393,7 @@
   }
 
   .university-table tbody tr:hover {
-    @apply bg-gray-50/50;
+    @apply bg-sage-50;
   }
 
   .university-table tbody tr:last-child td {
@@ -407,9 +409,73 @@
     @apply px-3 py-2 text-xs;
   }
 
+  .person-name {
+    @apply text-[15px] font-bold text-ink;
+  }
+
+  .directory-table td, .directory-table th {
+    @apply px-2 leading-snug;
+  }
+
+  .directory-table th, .recipient-table th {
+    @apply py-0;
+  }
+
+  .directory-table th button, .recipient-table th button {
+    @apply min-h-11 sm:min-h-10;
+  }
+
+  .directory-table th:first-child, .directory-table td:first-child {
+    @apply pl-[18px];
+  }
+
+  .directory-table th:last-child, .directory-table td:last-child {
+    @apply pr-3;
+  }
+
+  .directory-table td {
+    @apply h-[60px] min-w-[6rem];
+  }
+
+  .directory-table .course-count {
+    @apply min-w-0 text-center;
+  }
+
+  .directory-table td:not(:last-child) {
+    overflow-wrap: break-word;
+  }
+
+  @media (pointer: coarse) {
+    .directory-table td:last-child button {
+      @apply min-h-11 min-w-11;
+    }
+  }
+
+  .recipient-table tbody tr:has(input:checked) {
+    @apply bg-[#f1f7f3] hover:bg-sage-100;
+  }
+
+  .recipient-table tbody tr:has(input:checked) td:first-child {
+    box-shadow: inset 3px 0 #2a6446;
+  }
+
+  /* The scroll region contains both axes so the headings travel with their columns. */
+  @media screen {
+    .table-scroll {
+      max-height: 72vh;
+      max-height: 72dvh;
+      scroll-padding-top: 3rem;
+    }
+
+    .table-scroll > table > thead {
+      @apply sticky top-0 z-10 bg-sage-50;
+      box-shadow: 0 1px #dce3de;
+    }
+  }
+
   /* Navigation Components */
   .nav-item {
-    @apply flex items-center space-x-3 px-4 py-3 rounded-lg transition-all duration-200 font-medium;
+    @apply flex min-h-11 items-center space-x-3 px-4 py-2.5 rounded-md transition-colors font-medium;
     font-family: "calluna", Georgia, serif;
   }
 
@@ -418,22 +484,22 @@
   }
 
   .nav-item-inactive {
-    @apply text-gray-700 hover:bg-gray-100 hover:text-baylor-green;
+    @apply text-[#364640] hover:bg-sage-50 hover:text-baylor-green;
   }
 
   /* Section that contains the current page (its page carries the strong highlight). */
   .nav-item-current {
-    @apply bg-baylor-green/5 text-baylor-green hover:bg-baylor-green/10;
+    @apply font-bold text-baylor-green hover:bg-sage-50;
   }
 
   .nav-sub-item {
-    @apply flex items-center px-4 py-2 text-sm rounded-lg transition-all duration-200 ml-4;
+    @apply flex min-h-9 items-center px-3 py-2 text-sm rounded-md transition-colors ml-3;
   }
 
   /* Gold bar drawn inside the item so it stays aligned with its siblings. */
   .nav-sub-item-active {
-    @apply bg-baylor-gold/10 text-baylor-green font-medium;
-    box-shadow: inset 2px 0 0 0 #ffb81c;
+    @apply bg-sage-100 text-baylor-green font-bold;
+    box-shadow: inset 3px 0 0 #dd9d13;
   }
 
   .nav-sub-item-inactive {
@@ -466,30 +532,35 @@
     @apply bg-gray-100 text-gray-800;
   }
 
-  /* Professional Sidebar */
+  /* Sidebar */
   .sidebar {
-    @apply bg-white border-r border-gray-200 shadow-sm;
+    @apply bg-white border-r border-divider;
+  }
+
+  .sidebar .lucide {
+    stroke-width: 1.65;
   }
 
   .sidebar-header {
-    @apply p-6 border-b border-gray-200 bg-gradient-to-r from-baylor-green to-baylor-green/90;
+    @apply flex min-h-[77px] shrink-0 flex-col justify-center overflow-hidden border-b border-divider bg-baylor-green py-3;
   }
 
   .sidebar-brand {
-    @apply flex items-center space-x-3;
-  }
-
-  .sidebar-logo {
-    @apply w-10 h-10 bg-white/10 rounded-lg flex items-center justify-center backdrop-blur-sm;
+    @apply flex items-center gap-3;
   }
 
   .sidebar-title {
-    @apply text-lg font-bold text-white;
-    font-family: "calluna", Georgia, serif;
+    @apply whitespace-nowrap text-lg font-bold tracking-tight text-white;
   }
 
   .sidebar-subtitle {
-    @apply text-xs text-baylor-gold/80 mt-1;
+    @apply mt-1 whitespace-nowrap text-[13px] leading-4 text-[#f2da96];
+  }
+
+  @media (pointer: coarse) {
+    .nav-sub-item {
+      @apply min-h-11;
+    }
   }
 
   /* Loading States */
@@ -559,18 +630,6 @@
 
   .text-balance {
     text-wrap: balance;
-  }
-
-  .interactive-scale {
-    @apply transition-transform duration-200 ease-in-out;
-  }
-
-  .interactive-scale:hover {
-    @apply scale-105;
-  }
-
-  .interactive-scale:active {
-    @apply scale-95;
   }
 
   /* Alerts */

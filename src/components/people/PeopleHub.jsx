@@ -1,6 +1,6 @@
 import { useHubTabs } from "../../hooks/useHubTabs";
 import HubTabs from "../shared/HubTabs";
-import PageHeader from "../shared/PageHeader";
+import PeoplePageHeader from "./PeoplePageHeader";
 import PeopleDirectory from "./PeopleDirectory";
 import EmailLists from "./EmailLists";
 import BaylorIDManager from "./BaylorIDManager";
@@ -14,12 +14,14 @@ const TAB_DEFINITIONS = [
     path: "people/directory",
     preserveQuery: true,
     component: PeopleDirectory,
+    hasTutorial: true,
   },
   {
     id: "email-lists",
     label: "Email Lists",
     path: "people/email-lists",
     component: EmailLists,
+    hasTutorial: true,
   },
   {
     id: "offices",
@@ -51,19 +53,21 @@ const PeopleHub = ({ initialTab }) => {
   const activeTabConfig = TAB_DEFINITIONS.find((tab) => tab.id === activeTab);
   const ActiveComponent = activeTabConfig?.component;
 
+  const tabs = (
+    <HubTabs
+      tabs={TAB_DEFINITIONS}
+      activeTab={activeTab}
+      onChange={handleTabChange}
+    />
+  );
+
+  if (activeTabConfig?.hasTutorial) {
+    return <ActiveComponent hubTabs={tabs} />;
+  }
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="People"
-        className="mb-0"
-      />
-
-      <HubTabs
-        tabs={TAB_DEFINITIONS}
-        activeTab={activeTab}
-        onChange={handleTabChange}
-      />
-
+    <div className="space-y-5">
+      <PeoplePageHeader tabs={tabs} />
       <ActiveComponent embedded />
     </div>
   );

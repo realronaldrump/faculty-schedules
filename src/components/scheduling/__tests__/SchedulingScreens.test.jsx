@@ -53,6 +53,19 @@ describe("scheduling screens", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(cleanup);
 
+  it("uses dark type on the gold card for a class in progress", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-01T16:30:00Z")); // Tuesday, 10:30 in Waco
+      render(<MemoryRouter><RoomSchedules embedded /></MemoryRouter>);
+      const current = button(/View HSD 1001/).parentElement;
+      expect(current).toHaveClass("bg-baylor-gold", "text-baylor-green");
+      expect(current).not.toHaveClass("text-white");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("prevents old room and week filters leaking into calendar or building selections", () => {
     render(<MemoryRouter><RoomSchedules embedded /></MemoryRouter>);
     choose("Room", rooms[0]);

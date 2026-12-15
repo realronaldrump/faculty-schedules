@@ -1,11 +1,9 @@
 import { useState } from 'react';
 import {
   BookOpen,
-  BookUser,
   Download,
   Plus,
   UserCog,
-  Users,
   Wifi
 } from 'lucide-react';
 import FacultyContactCard from '../FacultyContactCard';
@@ -437,8 +435,7 @@ const exportAdjunctCSV = (records = [], selectedColumns = DEFAULT_ADJUNCT_EXPORT
 };
 
 const facultyDirectoryConfig = {
-  title: 'Faculty Directory',
-  icon: BookUser,
+  title: 'Faculty directory',
   recordType: 'faculty member',
   defaultSort: { key: 'courseCount', direction: 'descending' },
   defaultFilters: {
@@ -575,14 +572,13 @@ const facultyDirectoryConfig = {
       {
         key: 'name',
         label: 'Name',
-        headerClassName: 'w-[20%]',
+        headerClassName: 'w-[16%]',
         render: (faculty) => (
           <div className="text-gray-700 font-medium">
-            <div>{faculty.name}</div>
+            <div className="person-name">{faculty.name}</div>
             {faculty.isActive === false && (
               <div className="text-xs text-red-600 font-medium">Inactive</div>
             )}
-            {faculty.program && <div className="text-xs text-baylor-green font-medium">{faculty.program.name}</div>}
             {(faculty.directorAssignments || []).length > 0 && (
               <div className="flex flex-wrap items-center gap-1 mt-0.5">
                 {faculty.directorAssignments.map((assignment) => (
@@ -597,7 +593,7 @@ const facultyDirectoryConfig = {
             {faculty.isAlsoStaff && <div className="text-xs text-amber-900 font-medium">Also Staff</div>}
             {faculty.isAdjunct && <div className="text-xs text-amber-900 font-medium">Adjunct</div>}
             {faculty.isTenured && <div className="text-xs text-amber-900 font-medium">Tenured</div>}
-            {faculty.hasPhD && <div className="text-xs text-green-600 font-medium">PhD</div>}
+            {faculty.hasPhD && <div className="text-xs text-baylor-green font-medium">PhD</div>}
             {faculty.isRemote && (
               <div className="text-xs text-link-green font-medium flex items-center gap-1">
                 <Wifi size={12} /> Remote
@@ -662,7 +658,8 @@ const facultyDirectoryConfig = {
       {
         key: 'courseCount',
         label: 'Courses',
-        headerClassName: 'w-[100px]',
+        headerClassName: 'w-16',
+        className: 'course-count',
         render: (faculty) => faculty.courseCount,
         renderEdit: (faculty) => <div className="text-sm text-gray-600">{faculty.courseCount || 0}</div>,
         renderCreate: () => <div className="text-sm text-gray-500 italic">Calculated from courses</div>
@@ -673,11 +670,12 @@ const facultyDirectoryConfig = {
     <>
       <button
         onClick={() => extraState.setPinDirectorsFirst((prev) => !prev)}
-        className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${extraState.pinDirectorsFirst ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-gray-100 text-gray-700 border-gray-200 hover:bg-gray-200'}`}
+        aria-pressed={extraState.pinDirectorsFirst}
+        className="btn-secondary px-3 font-medium aria-pressed:border-sage-500 aria-pressed:bg-sage-100"
         title="Bring program directors (UPD/GPD) to the top"
       >
         <UserCog size={16} />
-        <span className="text-xs font-medium">Directors first</span>
+        Directors first
       </button>
       <label className="flex items-center gap-2 text-sm">
         <input
@@ -686,7 +684,7 @@ const facultyDirectoryConfig = {
           onChange={(event) => extraState.setShowOnlyWithCourses(event.target.checked)}
           className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
         />
-        Only show faculty with at least 1 course
+        Teaching this semester
       </label>
     </>
   ),
@@ -707,7 +705,7 @@ const facultyDirectoryConfig = {
       <>
         <button
           onClick={openExportModal}
-          className="btn-primary"
+          className="btn-secondary"
         >
           <Download size={18} /> Export CSV
         </button>
@@ -883,8 +881,7 @@ const facultyDirectoryConfig = {
 };
 
 const staffDirectoryConfig = {
-  title: 'Staff Directory',
-  icon: Users,
+  title: 'Staff directory',
   recordType: 'staff member',
   defaultSort: { key: 'name', direction: 'ascending' },
   defaultFilters: {
@@ -992,10 +989,10 @@ const staffDirectoryConfig = {
       {
         key: 'name',
         label: 'Name',
-        headerClassName: 'w-[20%]',
+        headerClassName: 'w-[16%]',
         render: (staff) => (
           <div className="text-gray-700 font-medium">
-            <div>{staff.name}</div>
+            <div className="person-name">{staff.name}</div>
             {staff.isActive === false && (
               <div className="text-xs text-red-600 font-medium">Inactive</div>
             )}
@@ -1071,7 +1068,7 @@ const staffDirectoryConfig = {
     <>
       <button
         onClick={() => exportStaffCSV(data)}
-        className="btn-primary"
+        className="btn-secondary"
       >
         <Download size={18} /> Export CSV
       </button>
@@ -1163,8 +1160,7 @@ const staffDirectoryConfig = {
 };
 
 const adjunctDirectoryConfig = {
-  title: 'Adjunct Faculty Directory',
-  icon: BookUser,
+  title: 'Adjunct faculty directory',
   recordType: 'adjunct faculty member',
   defaultSort: { key: 'courseCount', direction: 'descending' },
   defaultFilters: {
@@ -1266,15 +1262,12 @@ const adjunctDirectoryConfig = {
       {
         key: 'name',
         label: 'Name',
-        headerClassName: 'w-[20%]',
+        headerClassName: 'w-[16%]',
         render: (faculty) => (
           <div className="text-gray-700 font-medium">
-            <div>{faculty.name}</div>
+            <div className="person-name">{faculty.name}</div>
             {faculty.isActive === false && (
               <div className="text-xs text-red-600 font-medium">Inactive</div>
-            )}
-            {faculty.program && (
-              <div className="text-xs text-baylor-green font-medium">{faculty.program.name}</div>
             )}
             <div className="text-xs text-amber-900 font-medium">Adjunct</div>
             {faculty.isAlsoStaff && (
@@ -1347,7 +1340,8 @@ const adjunctDirectoryConfig = {
       {
         key: 'courseCount',
         label: 'Courses',
-        headerClassName: 'w-[100px]',
+        headerClassName: 'w-16',
+        className: 'course-count',
         render: (faculty) => (
           <div className="flex items-center gap-2">
             <span>{faculty.courseCount}</span>
@@ -1368,7 +1362,7 @@ const adjunctDirectoryConfig = {
         onChange={(event) => extraState.setShowOnlyWithCourses(event.target.checked)}
         className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
       />
-      Only adjuncts teaching this semester
+      Teaching this semester
     </label>
   ),
   trailingActions: ({ handlers, data, extraState }) => {
@@ -1388,7 +1382,7 @@ const adjunctDirectoryConfig = {
       <>
         <button
           onClick={openExportModal}
-          className="btn-primary"
+          className="btn-secondary"
         >
           <Download size={18} /> Export CSV
         </button>

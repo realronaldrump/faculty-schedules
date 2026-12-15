@@ -413,7 +413,11 @@ const RoomSchedules = ({ embedded = false }) => {
                         top: `calc(${100 * lane / lanes}% + 4px)`,
                         height: `calc(${100 / lanes}% - 8px)`,
                       }}
-                      className={`px-2 py-1 overflow-hidden text-left text-white text-xs rounded-md shadow-sm transition-all cursor-pointer group ${inSession ? "bg-baylor-gold text-baylor-green ring-2 ring-baylor-gold/40" : "bg-baylor-green hover:bg-baylor-gold hover:text-baylor-green"}`}
+                      className={`cursor-pointer overflow-hidden rounded-md px-2 py-1 text-left text-xs transition-colors ${
+                        inSession
+                          ? "bg-baylor-gold text-baylor-green ring-2 ring-baylor-gold/40"
+                          : "bg-baylor-green text-white hover:bg-baylor-gold hover:text-baylor-green"
+                      }`}
                       title={`${item.Course} • ${item.Instructor || ''} • ${formatTimeRange(start, end)}`}
                     >
                       <button type="button" className="absolute inset-0"
@@ -424,7 +428,7 @@ const RoomSchedules = ({ embedded = false }) => {
                       <div className="truncate">
                         <ScheduledInstructors item={item} onShowContactCard={handleShowContactCard} />
                       </div>
-                      <div className="text-xs opacity-75">
+                      <div className="text-xs">
                         {formatTimeRange(start, end)}
                       </div>
                     </div>

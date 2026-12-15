@@ -22,7 +22,9 @@ Use `docs/ACCESS_TRANSFER_CHECKLIST.md` to verify transfer completion.
 2. Add `.env.local` values.
 3. Start app:
    ```bash
-   npm run dev
+   npm run emulators -- --project demo-faculty-schedules
+# In another terminal
+VITE_USE_EMULATORS=true npm run dev
    ```
 
 ## 3) Required Validation Before Deploy
@@ -62,11 +64,9 @@ If any command fails, fix before deploy.
 
 ### C) Access/approval behavior
 
-- Every approved account (`users/{uid}.status == "active"`) can use the whole app; there are no roles or page permissions.
-- The owner UID (`src/utils/owner.js`, duplicated in `firestore.rules`) additionally sees User Activity and Accounts.
-- Approval gate: `src/main.jsx` + `src/components/AccountStatusScreen.jsx`
-- Owner Accounts page (approve/disable sign-ups): `src/components/administration/AccountsPage.jsx`
-- Rules: `firestore.rules` only checks approval/ownership; data validation lives in the app's write paths.
+- The [access runbook](ACCESS.md) covers registration, verification, invitation and decision handling.
+- The owner manages access under Administration → Accounts. Delegated approvers use Administration → Access Requests.
+- The access service in `api/access.js` requires the production-only Firebase server credential. Use both emulators for local development and testing.
 
 ### D) Temperature monitoring issues
 
@@ -96,7 +96,8 @@ npm run deploy:indexes
 - CLSS diagnostics panel shows no missing required fields for known-good CLSS sample.
 - Data health scan runs and safe fix action succeeds.
 - Data Cleanup & Repairs page loads and Rare repair tools stay locked until explicitly unlocked.
-- Accounts page loads for the owner and is hidden for everyone else.
+- Accounts and User Activity are available only to the owner.
+- Confirm a verified delegate can approve requests and cannot open either owner page.
 - Facilities > Temperature loads and tab switching works.
 
 ## 7) CLSS Format Change Runbook (Quick)

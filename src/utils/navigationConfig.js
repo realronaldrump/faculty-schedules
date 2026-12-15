@@ -371,12 +371,20 @@ export const navigationItems = [
         icon: Target,
       },
       {
+        id: "access-requests",
+        label: "Access Requests",
+        path: "admin/access-requests",
+        canonicalId: "admin/access-requests",
+        description: "Invite colleagues and approve verified requests.",
+        icon: UserCheck,
+      },
+      {
         id: "accounts",
         label: "Accounts",
         path: "admin/accounts",
         canonicalId: "admin/accounts",
         ownerOnly: true,
-        description: "Owner-only approval of sign-ups and account access.",
+        description: "Manage accounts, approvers and private access history.",
         icon: Shield,
       },
       {

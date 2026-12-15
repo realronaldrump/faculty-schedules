@@ -8,7 +8,7 @@ import {
   setActivityContext,
   touchPresence,
 } from "../utils/activityTracking";
-import { isOwnerOnlyPageId } from "../utils/owner";
+import { canViewPage } from "../utils/owner";
 
 // Keep "Active now" honest for users who read one page for a while. Presence-only
 // write, gated to a visible tab, so it stays cheap on the free tier.
@@ -22,7 +22,7 @@ const useUserActivityTracker = ({
   currentPage,
   isAuthenticated,
 } = {}) => {
-  const { user, userProfile, loading, isOwner } = useAuth();
+  const { user, userProfile, loading, isOwner, delegated } = useAuth();
   const sessionIdRef = useRef("");
   const lastEventRef = useRef(defaultLastEvent);
 
@@ -40,7 +40,7 @@ const useUserActivityTracker = ({
 
   // Non-owners are redirected away from owner-only pages; don't log those.
   const hasPageAccess =
-    Boolean(currentPage) && (isOwner || !isOwnerOnlyPageId(currentPage));
+    Boolean(currentPage) && canViewPage(currentPage, { isOwner, delegated });
 
   useEffect(() => {
     if (!isAuthenticated || loading || !user?.uid) {

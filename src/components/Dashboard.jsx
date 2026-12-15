@@ -4,6 +4,8 @@ import { Search, Star, ChevronRight, HelpCircle } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { navigationItems } from "../utils/navigationConfig";
+import { canViewPage } from "../utils/owner";
+import WelcomePanel from "./WelcomePanel";
 import { trackAction } from "../utils/activityTracking";
 
 // Defined outside Dashboard so pinning (which re-renders Dashboard) never
@@ -93,7 +95,7 @@ const SectionCard = ({ section, isOpen, onToggle, isFirst, isPinned, onNavigate,
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const { user, userProfile, isOwner } = useAuth();
+  const { user, userProfile, isOwner, delegated, verified } = useAuth();
   const { pinnedPages, togglePinPage, isPinned } = useUI();
   const [searchQuery, setSearchQuery] = useState("");
   const [openSectionIds, setOpenSectionIds] = useState(() => new Set());
@@ -115,8 +117,8 @@ const Dashboard = () => {
 
   const isItemVisible = useCallback(
     (item) =>
-      Boolean(item?.path) && !item.hidden && (!item.ownerOnly || isOwner),
-    [isOwner],
+      Boolean(item?.path) && !item.hidden && canViewPage(item.path, { isOwner, delegated }),
+    [isOwner, delegated],
   );
 
   const handleNavigate = useCallback(
@@ -226,14 +228,11 @@ const Dashboard = () => {
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-sm font-medium text-baylor-gold/90">
-              Welcome back{firstName ? `, ${firstName}` : ""}
+              {userProfile?.welcome ? "Welcome" : "Welcome back"}{firstName ? `, ${firstName}` : ""}
             </p>
             <h1 className="text-2xl font-semibold text-white mt-1">
               What are you looking for?
             </h1>
-            <p className="max-w-xl text-sm text-white/60 leading-relaxed mt-1">
-              Search below or explore the sections to get where you need to go.
-            </p>
           </div>
           <button
             data-tutorial="help-button"
@@ -247,6 +246,7 @@ const Dashboard = () => {
         </div>
       </header>
 
+      {user?.uid && (userProfile?.welcome || !verified) && <WelcomePanel />}
       <section aria-label="Search" className="space-y-3">
         <div className="relative">
           <label htmlFor="dashboard-search" className="sr-only">
@@ -257,7 +257,7 @@ const Dashboard = () => {
             id="dashboard-search"
             data-tutorial="global-search"
             type="text"
-            placeholder="Search for people, rooms, courses, or tools…"
+            placeholder="Search pages and tools…"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={handleSearchKeyDown}

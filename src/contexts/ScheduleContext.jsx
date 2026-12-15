@@ -14,16 +14,18 @@ import { fetchSchedulesByTerm } from '../utils/dataImportUtils';
 import { fetchTermOptions } from '../utils/termDataUtils';
 import { normalizeTermLabel, parseTermDate } from '../utils/termUtils';
 
+import { readPreference, savePreference } from "../utils/preferences";
+
 const ScheduleContext = createContext(null);
 
-export const ScheduleProvider = ({ children }) => {
+export const ScheduleProvider = ({ children, uid }) => {
     const [rawScheduleData, setRawScheduleData] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
     // Semester state
     const [selectedSemester, setSelectedSemester] = useState(() => {
-        return localStorage.getItem('selectedSemester') || '';
+        return readPreference('selectedSemester', uid) || '';
     });
     const [adminDefaultTerm, setAdminDefaultTerm] = useState('');
     const [includeArchived, setIncludeArchived] = useState(false);
@@ -33,7 +35,7 @@ export const ScheduleProvider = ({ children }) => {
     useEffect(() => {
         if (!selectedSemester) return;
         const normalized = normalizeTermLabel(selectedSemester);
-        localStorage.setItem('selectedSemester', normalized || selectedSemester);
+        savePreference('selectedSemester', normalized || selectedSemester, uid);
         if (normalized && normalized !== selectedSemester) {
             setSelectedSemester(normalized);
         }

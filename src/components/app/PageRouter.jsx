@@ -2,6 +2,7 @@ import { Component, Suspense, lazy } from "react";
 import { Navigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import { canViewPage } from "../../utils/owner";
 import { trackFailure } from "../../utils/activityTracking";
 
 const Dashboard = lazy(() => import("../Dashboard"));
@@ -52,6 +53,7 @@ const OutlookRoomExport = lazy(() => import("../tools/OutlookRoomExport.jsx"));
 const RoomGridGenerator = lazy(
   () => import("../administration/RoomGridGenerator.jsx"),
 );
+const AccessRequestsPage = lazy(() => import("../administration/AccessRequestsPage.jsx"));
 const AccountsPage = lazy(() => import("../administration/AccountsPage.jsx"));
 const TutorialPage = lazy(() => import("../help/TutorialPage.jsx"));
 
@@ -146,7 +148,9 @@ const renderPage = (pageId, PageComponent, componentProps = {}) => (
 );
 
 const PageRouter = ({ currentPage, loading }) => {
-  const { isOwner } = useAuth();
+  const { isOwner, delegated } = useAuth();
+
+  if (!canViewPage(currentPage, { isOwner, delegated })) return <Navigate to="/dashboard" replace />;
 
   if (loading) {
     return <LoadingState label="Loading schedules…" />;
@@ -216,17 +220,11 @@ const PageRouter = ({ currentPage, loading }) => {
     case "admin/recent-changes":
       return renderPage("admin/recent-changes", RecentChangesPage);
     case "admin/user-activity":
-      return isOwner ? (
-        renderPage("admin/user-activity", UserActivityPage)
-      ) : (
-        <Navigate to="/dashboard" replace />
-      );
+      return renderPage("admin/user-activity", UserActivityPage);
+    case "admin/access-requests":
+      return renderPage("admin/access-requests", AccessRequestsPage);
     case "admin/accounts":
-      return isOwner ? (
-        renderPage("admin/accounts", AccountsPage)
-      ) : (
-        <Navigate to="/dashboard" replace />
-      );
+      return renderPage("admin/accounts", AccountsPage);
     case "admin/data-hygiene":
       return renderPage(
         "admin/data-hygiene",

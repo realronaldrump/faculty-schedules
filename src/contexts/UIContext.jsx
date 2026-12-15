@@ -13,9 +13,11 @@
 
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 
+import { readPreference, savePreference } from "../utils/preferences";
+
 const UIContext = createContext(null);
 
-export const UIProvider = ({ children }) => {
+export const UIProvider = ({ children, uid }) => {
   // Notification state
   const [notification, setNotification] = useState({
     id: 0,
@@ -35,7 +37,7 @@ export const UIProvider = ({ children }) => {
   // Pinned pages state with localStorage persistence
   const [pinnedPages, setPinnedPages] = useState(() => {
     try {
-      const savedPins = localStorage.getItem('pinnedPages');
+      const savedPins = readPreference('pinnedPages', uid);
       const parsed = savedPins ? JSON.parse(savedPins) : [];
       if (!Array.isArray(parsed)) return [];
       return Array.from(new Set(parsed));
@@ -51,7 +53,7 @@ export const UIProvider = ({ children }) => {
   // Persist pinned pages to localStorage
   useEffect(() => {
     try {
-      localStorage.setItem('pinnedPages', JSON.stringify(pinnedPages));
+      savePreference('pinnedPages', JSON.stringify(pinnedPages), uid);
     } catch (error) {
       console.error("Failed to save pinned pages to localStorage", error);
     }

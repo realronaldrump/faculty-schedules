@@ -12,6 +12,7 @@
  * 2. Ship it. Users get the one-time toast on their next visit, and the
  *    header Sparkles button shows an unseen dot until they open or dismiss.
  */
+import { readPreference, savePreference } from "./preferences";
 import {
   ArrowLeftRight,
   BadgeCheck,
@@ -528,9 +529,9 @@ export const LATEST_RELEASE = RELEASES[0];
 
 // ---- Seen-state (localStorage, same pattern as pinned pages) ----
 
-export const getLastSeenVersion = () => {
+export const getLastSeenVersion = (uid) => {
   try {
-    const raw = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY);
+    const raw = readPreference(WHATS_NEW_STORAGE_KEY, uid);
     const normalized = (raw ?? "").trim();
     if (!/^\d+$/.test(normalized)) return 0;
     const parsed = Number(normalized);
@@ -543,16 +544,16 @@ export const getLastSeenVersion = () => {
   }
 };
 
-export const setLastSeenVersion = (version) => {
+export const setLastSeenVersion = (version, uid) => {
   try {
-    window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, String(version));
+    savePreference(WHATS_NEW_STORAGE_KEY, String(version), uid);
   } catch (error) {
     console.error("Failed to save What's New seen-state", error);
   }
 };
 
-export const hasUnseenRelease = () =>
-  getLastSeenVersion() < LATEST_RELEASE.version;
+export const hasUnseenRelease = (uid) =>
+  getLastSeenVersion(uid) < LATEST_RELEASE.version;
 
 // Release timestamps render in the viewer's own timezone and locale.
 export const formatReleaseTimestamp = (isoDate) =>

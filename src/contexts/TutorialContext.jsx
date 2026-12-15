@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { readPreference, savePreference } from "../utils/preferences";
 import { useAuth } from "./AuthContext.jsx";
 import {
   buildActivityActor,
@@ -1320,7 +1321,7 @@ export const TutorialProvider = ({ children }) => {
   // User preferences
   const [showTooltips, setShowTooltips] = useState(() => {
     try {
-      const saved = localStorage.getItem("tutorialShowTooltips");
+      const saved = readPreference("tutorialShowTooltips", user?.uid);
       return saved !== null ? JSON.parse(saved) : true;
     } catch {
       return true;
@@ -1342,7 +1343,7 @@ export const TutorialProvider = ({ children }) => {
 
   // Persist device-level UI preferences (not account data).
   useEffect(() => {
-    localStorage.setItem("tutorialShowTooltips", JSON.stringify(showTooltips));
+    savePreference("tutorialShowTooltips", JSON.stringify(showTooltips), user?.uid);
   }, [showTooltips]);
 
   // Subscribe to the signed-in user's progress document. Clears on sign-out so

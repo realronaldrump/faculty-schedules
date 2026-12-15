@@ -13,7 +13,7 @@ Use this checklist during handoff.
 
 - [ ] Add maintainers to Vercel project team.
 - [ ] Verify production project is connected to the correct GitHub repo.
-- [ ] Verify environment variables exist for Production and Preview.
+- [ ] Verify the server credential is scoped to Production. Keep production secrets out of previews.
 - [ ] Verify deploy permissions (who can promote/redeploy).
 
 ## Firebase / Google Cloud

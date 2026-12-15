@@ -11,6 +11,7 @@ import { DataProvider } from "./contexts/DataContext.jsx";
 import { UIProvider } from "./contexts/UIContext.jsx";
 import { TutorialProvider } from "./contexts/TutorialContext.jsx";
 
+import { AccessProvider } from "./contexts/AccessContext.jsx";
 import { PeopleProvider } from "./contexts/PeopleContext.jsx";
 import { ScheduleProvider } from "./contexts/ScheduleContext.jsx";
 
@@ -83,13 +84,15 @@ const AuthenticatedApp = () => {
   }
 
   return (
-    <AppConfigProvider>
-      <UIProvider>
+    <AppConfigProvider key={user.uid}>
+      <UIProvider uid={user.uid}>
         <TutorialProvider>
           <PeopleProvider>
-            <ScheduleProvider>
+            <ScheduleProvider uid={user.uid}>
               <DataProvider>
-                <App />
+                <AccessProvider>
+                  <App />
+                </AccessProvider>
               </DataProvider>
             </ScheduleProvider>
           </PeopleProvider>

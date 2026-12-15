@@ -18,8 +18,12 @@ const TOAST_DELAY_MS = 1500;
  * and the modal. Opening the modal or dismissing the toast acknowledges the
  * latest release; the modal itself stays reachable from the header forever.
  */
-const useWhatsNew = () => {
-  const [hasUnseen, setHasUnseen] = useState(hasUnseenRelease);
+const useWhatsNew = (uid, welcome) => {
+  const [hasUnseen, setHasUnseen] = useState(() => !welcome && hasUnseenRelease(uid));
+
+  useEffect(() => {
+    if (welcome) setLastSeenVersion(LATEST_RELEASE.version, uid);
+  }, [welcome, uid]);
   const [toastReady, setToastReady] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -30,7 +34,7 @@ const useWhatsNew = () => {
   }, [hasUnseen]);
 
   const markSeen = () => {
-    setLastSeenVersion(LATEST_RELEASE.version);
+    setLastSeenVersion(LATEST_RELEASE.version, uid);
     setHasUnseen(false);
   };
 

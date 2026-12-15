@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext.jsx";
 
+import { canViewPage } from "../utils/owner";
+import { useRequests } from "../contexts/AccessContext";
+
 const normalizeNavigationPath = (path = "") =>
   String(path || "").replace(/^\//, "");
 
@@ -57,7 +60,8 @@ const Sidebar = ({
 }) => {
   const [expandedSections, setExpandedSections] = useState([]); // Default expanded sections
   const [collapsedTip, setCollapsedTip] = useState(null);
-  const { isOwner } = useAuth();
+  const { isOwner, delegated } = useAuth();
+  const { count } = useRequests();
   const location = useLocation();
   const currentTarget = `${currentPage}${location.search || ""}`;
 
@@ -118,7 +122,7 @@ const Sidebar = ({
     return null;
   };
 
-  const isHidden = (item) => item?.hidden || (item?.ownerOnly && !isOwner);
+  const isHidden = (item) => item?.hidden || !canViewPage(item?.path, { isOwner, delegated });
 
   const isActive = (path) => pathIsActive(path, currentPage);
 
@@ -348,6 +352,7 @@ const Sidebar = ({
                               <span className="text-sm truncate">
                                 {child.label}
                               </span>
+                              {child.id === "access-requests" && count > 0 && <span className="ml-auto bg-baylor-gold text-baylor-green font-bold text-xs rounded-full px-2 py-0.5">{count}</span>}
                             </button>
                             {hasSidebarChildren && (
                               <button

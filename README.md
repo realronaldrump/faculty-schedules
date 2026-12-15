@@ -14,11 +14,8 @@ Operational dashboard for Baylor Human Sciences & Design scheduling, people dire
    ```bash
    npm install
    ```
-2. Provide required environment values in `.env.local`.
-3. Start local app:
-   ```bash
-   npm run dev
-   ```
+2. Run `npm run emulators -- --project demo-faculty-schedules`.
+3. In another terminal, run `VITE_USE_EMULATORS=true npm run dev`. This also starts the local access handler. Without this flag the client connects to production data.
 
 ## Quality Checks
 
@@ -57,8 +54,9 @@ npm test -- --run
 
 ### Access model
 
-- Every approved account (`users/{uid}.status == "active"`) can use the whole app; unapproved accounts see `src/components/AccountStatusScreen.jsx` before any data loads.
-- The owner UID (`src/utils/owner.js`, duplicated in `firestore.rules`) also gets User Activity and the Accounts page for approving sign-ups.
+- Approved users can view and edit shared data. New accounts verify their email before approval.
+- Delegated approvers can invite and approve Baylor colleagues. The owner alone manages accounts and sees activity and access history.
+- See [Access and onboarding](docs/ACCESS.md) for the access service, emulator tests and release procedure.
 
 ### Person directory configs
 

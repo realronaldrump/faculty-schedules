@@ -1,0 +1,48 @@
+# HSD Dashboard access
+
+## Daily use
+
+- Sign in with the existing dashboard password. **Forgot password?** sends a Firebase reset link. Resetting a password preserves account status.
+- A new colleague chooses **Request access** and verifies the email address. An unexpired invitation grants access immediately. Otherwise a request appears under **Administration → Access Requests**. Leave the page open for automatic entry or sign in later.
+- The owner and verified approvers can select **Grant access**, choose one or more entries or type an address, then **Preapprove**. Share the instructions using **Open email draft** or **Copy invitation**. Invitations last seven days. Editing a directory record never grants access. If the linked address changes, the new user needs review.
+- A badge shows pending requests. Check the verified email before approving. Use the confirmation draft if the new user needs an email. Only verification and password resets send automatically. No outbound email service or domain is required.
+- The owner handles outside addresses, previous logins, declines, suspensions and approver assignments. Removing approval rights or disabling a user cancels that person's open invitations. Re-enabling restores regular access only.
+
+## Enforcement
+
+`src/main.jsx` gates application providers. The client listens to its own account and receives a minimal live list from `accessRequests` and `accessInvites` when permitted. App data uses the existing Firestore connection.
+
+The Vercel function `api/access.js` authenticates the Firebase ID token. `server/access.js` validates the current identity and reads the actor's active grant inside each transaction. Only this service changes account state. Profile activity and welcome dismissal remain self-writable. Owner identity is pinned in `src/utils/owner.js` and `firestore.rules`. New accounts require matching verified email. Existing active accounts keep access while they verify. Delegates must verify before using their grant.
+
+The private decision history and previous access records live in `accessHistory` and `accessArchive`. Only the owner can read them. Previous Firebase logins without a profile are held for review in `accessHolds`. They remain inactive. General Recent Changes continues to show department edits.
+
+## Local verification
+
+Use Node 22+, Java 21+ and Playwright Chromium. Run `npm ci` and, if needed, `npx playwright install chromium`. In separate terminals start:
+
+```sh
+npm run emulators -- --project demo-faculty-schedules
+VITE_USE_EMULATORS=true npm run dev -- --host 127.0.0.1 --strictPort
+```
+
+With both running, run these in sequence. Tests use synthetic identities and an emulator mailbox. They reseed the demo owner. The upgrade check loads the previous rules from Git.
+
+```sh
+node scripts/test-firestore-rules.mjs
+npm run test:access
+npm run test:onboarding
+npm run lint
+npm run build
+npm test -- --run
+```
+
+## First release
+
+Run from the tested checkout. Vercel uses `FIREBASE_SERVICE_ACCOUNT_JSON` in production only. The administrative release tool reads the ignored local Firebase service account file. Keep credentials outside Git and the client bundle.
+
+1. Set `APPROVER_EMAIL` to the verified existing account address chosen by the owner. Run `node scripts/release-access.mjs "$APPROVER_EMAIL"` in read-only mode. Check the active, disabled, unpaired and archive counts. Defer while `recentUsers` is nonzero. This checks sign-in profile and presence updates over ten minutes.
+2. Push the tested commit to main after hours. Verify Vercel deployed that revision to `faculty-schedules.vercel.app`, the login page includes Request access and Forgot password, and `GET /api/access` returns 204. An unauthenticated POST must return 401. Do not change Firebase if the new handler is unavailable.
+3. Run `node scripts/release-access.mjs "$APPROVER_EMAIL" --apply`. This appends the production domain to the Firebase action-link allowlist, publishes the tested rules and verifies their source. The migration copies and verifies each private record before removing the original using a version precondition. It holds prior logins, repairs placeholder names and assigns the initial grant once. It never deletes authentication identities or sends email.
+4. Repeat the read-only check. Confirm matching active and disabled counts, zero remaining records to archive, migration complete, domain present, current rules and grant assigned. Verify the public site again. Test signups only in the emulators.
+
+On failure, check the completed steps before retrying. Archive copies and the bootstrap marker make retries safe. Retain the previous deployment and ruleset IDs. If the API fails before the rules change, restore the last working web release. After migration, preserve private records and the protected account rules. Fix forward with a compatible handler and client.

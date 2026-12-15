@@ -3,11 +3,13 @@ import { initializeApp } from "firebase/app";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 import { getAuth, connectAuthEmulator } from "firebase/auth";
 
+export const usingEmulators = import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === "true";
+
 // Firebase configuration
 const firebaseConfig = {
   apiKey: "AIzaSyAhfG2PP_ewf0tC_lSwN8ca5wlWQV-_lPM",
   authDomain: "faculty-schedules-be0e9.firebaseapp.com",
-  projectId: "faculty-schedules-be0e9",
+  projectId: usingEmulators ? "demo-faculty-schedules" : "faculty-schedules-be0e9",
   messagingSenderId: "714558284379",
   appId: "1:714558284379:web:44a476b2058b8a950e557e",
   measurementId: "G-PHSBFLLYSL",
@@ -24,13 +26,10 @@ export const db = getFirestore(app);
 export const auth = getAuth(app);
 
 // Development environment setup
-const isDevelopment = import.meta.env.DEV;
-const useEmulators = import.meta.env.VITE_USE_EMULATORS === "true";
-
-if (isDevelopment && useEmulators) {
+if (usingEmulators) {
   // Connect to Firestore emulator
   try {
-    connectFirestoreEmulator(db, "localhost", 8080);
+    connectFirestoreEmulator(db, "127.0.0.1", 8080);
     console.log("🔧 Connected to Firestore Emulator");
   } catch (error) {
     console.warn("⚠️  Could not connect to Firestore Emulator:", error.message);
@@ -38,7 +37,7 @@ if (isDevelopment && useEmulators) {
 
   // Connect to Auth emulator
   try {
-    connectAuthEmulator(auth, "http://localhost:9099");
+    connectAuthEmulator(auth, "http://127.0.0.1:9099");
     console.log("🔧 Connected to Auth Emulator");
   } catch (error) {
     console.warn("⚠️  Could not connect to Auth Emulator:", error.message);

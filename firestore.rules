@@ -1,6 +1,6 @@
 // Firestore rules — approval-based access.
 // Every approved account can read and write all app data. The owner (the
-// developer) additionally approves/disables accounts and reads activity
+// developer) additionally manages access, delegates approval and reads activity
 // telemetry. Data validation lives in the app's write paths, not here: rules
 // that validate whole documents reject edits over fields the user never touched.
 rules_version = '2';
@@ -19,7 +19,10 @@ service cloud.firestore {
     function isActiveProfile(userPath) {
       return exists(userPath) &&
         get(userPath).data.get('status', null) == 'active' &&
-        get(userPath).data.get('disabled', false) != true;
+        get(userPath).data.get('disabled', false) != true &&
+        get(userPath).data.email == request.auth.token.email &&
+        (!get(userPath).data.get('needsVerification', false) ||
+          request.auth.token.get('email_verified', false) == true);
     }
 
     function isApproved() {
@@ -31,9 +34,9 @@ service cloud.firestore {
 
     function isAppCollection(collection) {
       return collection in [
-        'settings', 'people', 'schedules', 'rooms', 'programs', 'courses', 'terms',
+        'people', 'schedules', 'rooms', 'programs', 'courses', 'terms',
         'reservations', 'roomGrids', 'outlookExceptions', 'emailListPresets',
-        'baylorAcronyms', 'changeLog', 'editHistory', 'dedupeDecisions',
+        'baylorAcronyms', 'editHistory', 'dedupeDecisions',
         'maintenanceReports', 'importTransactions', 'importRuns', 'importRowLineage',
         'temperatureBuildingSettings', 'temperatureDevices', 'temperatureDeviceReadings',
         'temperatureRoomSnapshots', 'temperatureImports', 'temperatureImportJobs',
@@ -45,21 +48,44 @@ service cloud.firestore {
       allow read, write: if isAppCollection(collection) && isApproved();
     }
 
-    // Accounts: self-registration creates a pending profile; only the owner
-    // approves, disables, or reads other accounts.
+    // Retired clients may still try to recreate the old ACL or log private profiles.
+    match /settings/{name} {
+      allow read, write: if isApproved() && name != 'accessControl';
+    }
+
+    match /changeLog/{entry} {
+      allow read, delete: if isApproved();
+      allow create, update: if isApproved() &&
+        !(request.resource.data.get('collection', '') in ['users', 'accessControl', 'accessHistory',
+          'accessInvites', 'accessRequests', 'accessArchive']) &&
+        request.resource.data.get('documentId', '') != 'accessControl';
+    }
+
+    // Membership, email identity and grants are written by the access service only.
     match /users/{userId} {
       allow read: if isSelf(userId) || isOwner();
-      allow create: if isSelf(userId) &&
-        request.resource.data.uid == request.auth.uid &&
-        request.resource.data.email == request.auth.token.email &&
-        request.resource.data.status == 'pending' &&
-        request.resource.data.disabled == false;
-      allow update: if isOwner() || (
-        isSelf(userId) &&
+      allow update: if isSelf(userId) && isApproved() &&
         request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['displayName', 'photoURL', 'lastLoginAt', 'lastActiveAt', 'updatedAt'])
-      );
-      allow delete: if false;
+          .hasOnly(['lastLoginAt', 'lastActiveAt', 'welcome']) &&
+        request.resource.data.get('welcome', false) is bool;
+    }
+
+    function isDelegate() {
+      return isApproved() && request.auth.token.get('email_verified', false) == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('approverGrant', null) is string;
+    }
+
+    match /accessRequests/{uid} {
+      allow read: if isOwner() || (isDelegate() && resource.data.scope == 'department');
+    }
+    match /accessInvites/{address} {
+      allow read: if isOwner() || (isDelegate() && resource.data.by == request.auth.uid);
+    }
+    match /accessHistory/{entry} {
+      allow read: if isOwner();
+    }
+    match /accessArchive/{entry} {
+      allow read: if isOwner();
     }
 
     // Owner-only activity telemetry; only approved accounts record any.

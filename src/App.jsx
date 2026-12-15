@@ -20,6 +20,7 @@ import ConfirmDialog from "./components/shared/ConfirmDialog";
 import TutorialOverlay from "./components/help/TutorialOverlay";
 import { WhatsNewToast, WhatsNewModal } from "./components/WhatsNew";
 
+import { useRequests } from "./contexts/AccessContext.jsx";
 import { useAuth } from "./contexts/AuthContext.jsx";
 import { useUI } from "./contexts/UIContext.jsx";
 import { useSchedules } from "./contexts/ScheduleContext.jsx";
@@ -27,7 +28,7 @@ import useUserActivityTracker from "./hooks/useUserActivityTracker";
 import { useWhatsNew } from "./hooks";
 import { navigationItems } from "./utils/navigationConfig";
 
-import { Calendar, GraduationCap, Menu, LogOut, Sparkles } from "lucide-react";
+import { UserCheck, Calendar, GraduationCap, Menu, LogOut, Sparkles } from "lucide-react";
 
 // ==================== MAINTENANCE MODE CONFIG ====================
 
@@ -40,7 +41,8 @@ const MAINTENANCE_UNTIL = "2025-07-03T08:00:00";
 
 function App() {
   // Context hooks
-  const { user, signOut } = useAuth();
+  const { user, userProfile, signOut } = useAuth();
+  const { count: pendingCount } = useRequests();
   const {
     selectedSemester,
     setSelectedSemester,
@@ -65,7 +67,7 @@ function App() {
     setShowLogoutConfirm,
   } = useUI();
 
-  const whatsNew = useWhatsNew();
+  const whatsNew = useWhatsNew(user.uid, userProfile?.welcome);
 
   // Router hooks
   const location = useLocation();
@@ -367,6 +369,14 @@ function App() {
                 ))}
               </SelectDropdown>
 
+              {pendingCount > 0 && (
+                <button type="button" className="btn-icon-secondary relative flex-shrink-0" title="Review access requests"
+                  aria-label={"Access requests, " + pendingCount + " pending"}
+                  onClick={() => handleNavigate("/admin/access-requests")}>
+                  <UserCheck size={19}/>
+                  <span className="absolute -top-0.5 right-0 text-xs rounded-full px-1.5 font-bold bg-baylor-gold text-baylor-green">{pendingCount}</span>
+                </button>
+              )}
               {/* What's New */}
               <button
                 onClick={whatsNew.openWhatsNew}

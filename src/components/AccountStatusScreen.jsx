@@ -1,57 +1,138 @@
-import { useState } from "react";
-import { GraduationCap, Clock, Ban } from "lucide-react";
-import { useAuth } from "../contexts/AuthContext.jsx";
+import { useEffect, useState } from "react";
+import { Check, Clock3, Mail, RefreshCw } from "lucide-react";
+import { useAuth } from "../contexts/AuthContext";
+import AccessLayout from "./AccessLayout";
 
-// Shown instead of the app to signed-in accounts that are not approved, before
-// any data providers mount (so unapproved accounts never request app data).
-const AccountStatusScreen = () => {
-  const { user, userProfile, signOut } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
-  const isDisabled =
-    userProfile?.disabled === true || userProfile?.status === "disabled";
-  const Icon = isDisabled ? Ban : Clock;
-
-  const handleSignOut = async () => {
-    setSigningOut(true);
+export function VerificationActions() {
+  const { stage, mail, sendVerification, checkVerification } = useAuth();
+  const [checking, setChecking] = useState(false);
+  const [status, setStatus] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (!mail?.sentAt) return;
+    const update = () => setCooldown(Math.max(0, 30 - Math.floor((Date.now() - mail.sentAt) / 1000)));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [mail?.sentAt]);
+  async function check() {
+    setChecking(true);
     try {
-      await signOut();
+      if (!(await checkVerification())) setStatus("Open the latest verification email first.");
+    } catch {
+      setStatus("Couldn’t verify. Try again.");
     } finally {
-      setSigningOut(false);
+      setChecking(false);
     }
-  };
-
+  }
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-10">
-      <div className="university-card w-full max-w-md animate-fade-in">
-        <div className="university-header rounded-t-xl p-6 text-center">
-          <div className="university-logo mx-auto mb-4">
-            <GraduationCap className="w-8 h-8 text-white" />
-          </div>
-          <h1 className="university-title text-center">HSD Dashboard</h1>
-        </div>
-        <div className="university-card-content text-center">
-          <Icon className="w-10 h-10 mx-auto mb-3 text-baylor-gold" aria-hidden="true" />
-          <h2 className="text-xl font-bold text-baylor-green mb-2">
-            {isDisabled ? "Your account is disabled" : "Your account is awaiting approval"}
-          </h2>
-          <p className="text-gray-600 mb-6">
-            {isDisabled
-              ? "Contact the dashboard administrator if you need access again."
-              : "Your request is waiting on the dashboard administrator's Accounts page. You'll have full access once it's approved."}
-          </p>
-          <p className="text-sm text-gray-500 mb-6">Signed in as {user?.email}</p>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleSignOut}
-            disabled={signingOut}
-          >
-            Sign Out
+    <div className="space-y-3">
+      {mail?.sentAt && (
+        <p role="status" className="text-sm text-gray-700">
+          Email sent.
+        </p>
+      )}
+      {mail?.error && (
+        <p role="alert" className="text-sm text-red-700">
+          {mail.error}
+        </p>
+      )}
+      {status && (
+        <p role="status" className="text-sm text-gray-700">
+          {status}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={mail?.sending || cooldown > 0}
+          onClick={() => {
+            setStatus("");
+            sendVerification();
+          }}
+        >
+          <Mail size={16} />
+          {mail?.sending
+            ? "Sending…"
+            : cooldown
+              ? "Resend in " + cooldown + "s"
+              : mail?.sentAt
+                ? "Resend email"
+                : "Send verification email"}
+        </button>
+        {(mail?.sentAt || stage === "verify") && (
+          <button type="button" className="btn-secondary" disabled={checking} onClick={check}>
+            {checking && <RefreshCw size={16} className="animate-spin" />}I’ve verified
           </button>
-        </div>
+        )}
       </div>
     </div>
   );
+}
+
+const explanations = {
+  verify: ["Verify your email", null],
+  pending: ["Waiting for approval", "The dashboard opens automatically once approved."],
+  disabled: ["Account disabled", null],
+  declined: ["Request declined", null],
+  error: ["Couldn’t check access", "Check your connection and try again."],
 };
 
-export default AccountStatusScreen;
+export default function AccountStatusScreen() {
+  const { user, stage, signOut, retryProfile, mail } = useAuth();
+  const [title, description] = explanations[stage] || explanations.error;
+  const step = stage === "verify" ? 1 : 2;
+  return (
+    <AccessLayout title={title} description={description}>
+      <p className="text-gray-700 break-words">
+        {stage === "verify" && mail?.sentAt && "Open the link sent to "}
+        <strong>{user.email}</strong>
+      </p>
+      {["verify", "pending"].includes(stage) && (
+        <ol className="my-5 rounded-xl bg-gray-50 p-4 space-y-3">
+          {["Account created", "Email verification", "Department approval"].map((name, index) => (
+            <li
+              key={name}
+              className="flex items-center gap-3 text-sm"
+              aria-current={index === step ? "step" : undefined}
+            >
+              {index < step ? (
+                <Check className="text-baylor-green" size={18} />
+              ) : (
+                <Clock3 size={18} className={index === step ? "text-amber-700" : "text-gray-400"} />
+              )}
+              <span className="flex-1">{name}</span>
+              <span className="text-gray-600">
+                {index < step ? "Complete" : index === step ? "Pending" : "Next"}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {stage === "verify" && <VerificationActions />}
+      {stage === "error" && (
+        <button type="button" className="btn-primary mt-4" onClick={retryProfile}>
+          Try again
+        </button>
+      )}
+      <div className="mt-5 border-t border-gray-100 pt-4 flex flex-wrap items-center justify-between">
+        <button type="button" className="btn-ghost" onClick={signOut}>
+          Sign out
+        </button>
+        {stage === "verify" && (
+          <button
+            type="button"
+            className="text-baylor-green underline text-sm"
+            onClick={async () => {
+              await signOut();
+              window.location.replace("/?access=request");
+            }}
+          >
+            Use a different email
+          </button>
+        )}
+      </div>
+    </AccessLayout>
+  );
+}

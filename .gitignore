@@ -36,3 +36,8 @@ temperature_examples/
 
 # Project-specific local files
 docs/student-worker-audit.md
+
+# Local emulator and Vercel metadata
+firebase-debug.log
+ui-debug.log
+.vercel/

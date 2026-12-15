@@ -1,185 +1,199 @@
-import { useState } from 'react';
-import { AlertCircle, GraduationCap, Loader2, Shield } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext.jsx';
+import { useState } from "react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
+import { useAuth } from "../contexts/AuthContext";
+import { isAddress, normalizeEmail } from "../utils/access";
+import AccessLayout from "./AccessLayout";
 
-function Login() {
-  const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState('signin'); // signin | signup
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+const messages = {
+  "auth/invalid-email": "Check your email address and try again.",
+  "auth/user-disabled": "Account disabled.",
+  "auth/email-already-in-use": "Account already exists. Sign in or reset your password.",
+  "auth/weak-password": "8 characters minimum",
+  "auth/password-does-not-meet-requirements": "Password doesn’t meet the requirements.",
+  "auth/too-many-requests": "Too many attempts. Wait a few minutes and try again.",
+  "auth/network-request-failed": "Check your connection and try again.",
+};
+const credentialsError = "Incorrect email or password.";
+const titles = {
+  signin: "Sign in",
+  signup: "Request access",
+  reset: "Reset your password",
+  sent: "Check your inbox",
+};
 
-  // Email/password sign-in and sign-up errors, in plain language. Anything else
-  // gets a general message rather than raw Firebase text.
-  const getFriendlyErrorMessage = (error) => {
-    const errorMappings = {
-      'auth/invalid-email': 'Please enter a valid email address.',
-      'auth/user-disabled': 'This account has been disabled. Please contact support.',
-      'auth/user-not-found': 'No account found with this email address.',
-      'auth/wrong-password': 'Incorrect password. Please try again.',
-      'auth/invalid-credential': 'Invalid email or password.',
-      'auth/invalid-login-credentials': 'Invalid email or password.',
-      'auth/missing-password': 'Please enter your password.',
-      'auth/missing-email': 'Please enter your email address.',
-      'auth/email-already-in-use': 'An account with this email already exists.',
-      'auth/weak-password': 'Password should be at least 6 characters long.',
-      'auth/password-does-not-meet-requirements': 'Password does not meet security requirements.',
-      'auth/too-many-requests': 'Too many failed attempts. Please wait a few minutes and try again.',
-      'auth/network-request-failed': 'Network error. Please check your internet connection.',
-      'auth/operation-not-allowed': 'This sign-in method is not enabled. Please contact support.',
-      'auth/quota-exceeded': 'Service temporarily unavailable. Please try again later.',
-    };
-
-    const message = String(error?.message || '');
-    const code = error?.code || Object.keys(errorMappings).find((key) => message.includes(key));
-    return errorMappings[code] || 'Something went wrong. Please try again.';
+export default function Login() {
+  const { signIn, signUp, resetPassword } = useAuth();
+  const [mode, setMode] = useState(() =>
+    new URLSearchParams(window.location.search).get("access") === "request" ? "signup" : "signin",
+  );
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const signingIn = mode === "signin";
+  const signingUp = mode === "signup";
+  const change = (next) => {
+    setError("");
+    setPassword("");
+    setVisible(false);
+    setMode(next);
   };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setError('');
-    try {
-      if (mode === 'signin') {
-        await signIn(email.trim(), password);
-      } else {
-        await signUp(email.trim(), password, displayName.trim());
-      }
-    } catch (err) {
-      setError(getFriendlyErrorMessage(err));
-    } finally {
-      setIsLoading(false);
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    if (signingUp && !isAddress(normalizeEmail(email))) {
+      setError(messages["auth/invalid-email"]);
+      return;
     }
-  };
-
-
+    setError("");
+    setBusy(true);
+    try {
+      if (signingIn) await signIn(email, password);
+      else if (signingUp) await signUp(email, password, name.trim());
+      else {
+        await resetPassword(email);
+        change("sent");
+      }
+    } catch (e) {
+      setError(messages[e.code] || (signingIn ? credentialsError : "Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="university-card mb-6 animate-fade-in">
-          <div className="university-header rounded-t-xl p-6">
-            <div className="text-center">
-              <div className="university-logo mx-auto mb-4">
-                <GraduationCap className="w-8 h-8 text-white" />
-              </div>
-              <h1 className="university-title text-center">Baylor University</h1>
-              <p className="university-subtitle text-center">Human Sciences & Design</p>
+    <AccessLayout title={titles[mode]} description={signingUp ? "Use your Baylor email address." : null}>
+      {mode === "sent" ? (
+        <div role="status" className="mt-4 text-gray-700 space-y-3">
+          <MailCheck className="text-baylor-green" />
+          <p className="break-words">
+            If <strong>{email}</strong> has an account, a reset link is on its way.
+          </p>
+          <button type="button" className="btn-secondary w-full" onClick={() => change("reset")}>
+            Try another email
+          </button>
+        </div>
+      ) : (
+        <form className="space-y-4" onSubmit={submit} onChange={() => setError("")}>
+          {signingUp && (
+            <div>
+              <label className="form-label" htmlFor="name">
+                Full name
+              </label>
+              <input
+                id="name"
+                name="name"
+                className="form-input"
+                autoComplete="name"
+                maxLength={90}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
             </div>
+          )}
+          <div>
+            <label className="form-label" htmlFor="email">
+              Email address
+            </label>
+            <input
+              id="email"
+              type="email"
+              name="email"
+              className="form-input"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
-
-          <div className="university-card-content">
-            <div className="text-center">
-              <h2 className="text-2xl font-bold text-baylor-green mb-2">
-                HSD Dashboard Access
-              </h2>
-              <p className="text-gray-600 mb-6 max-w-sm mx-auto">
-                Sign in to manage schedules, people records, spaces, and department workflows.
-              </p>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="form-group">
-                <label htmlFor="email" className="form-label">
-                  Email Address
+          {(signingIn || signingUp) && (
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <label className="form-label" htmlFor="password">
+                  Dashboard password
                 </label>
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  required
-                  className={`form-input ${error ? 'border-red-300 focus:border-red-500 focus:ring-red-500/20' : ''}`}
-                  placeholder="Email Address"
-                  value={email}
-                  onChange={(e) => { setEmail(e.target.value); if (error) setError(''); }}
-                  disabled={isLoading}
-                  autoComplete="email"
-                />
+                {signingIn && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change("reset")}
+                    className="text-baylor-green hover:underline font-semibold text-sm"
+                  >
+                    Forgot password?
+                  </button>
+                )}
               </div>
-
-              {mode === 'signup' && (
-                <div className="form-group">
-                  <label htmlFor="displayName" className="form-label">Display Name</label>
-                  <input
-                    id="displayName"
-                    name="displayName"
-                    type="text"
-                    className="form-input"
-                    placeholder="Your name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    disabled={isLoading}
-                    autoComplete="name"
-                  />
-                </div>
-              )}
-
-              <div className="form-group">
-                <label htmlFor="password" className="form-label">
-                  Password
-                </label>
+              <div className="relative">
                 <input
                   id="password"
+                  type={visible ? "text" : "password"}
+                  className="form-input pr-12"
                   name="password"
-                  type="password"
                   required
-                  className={`form-input ${error ? 'border-red-300 focus:border-red-500 focus:ring-red-500/20' : ''}`}
-                  placeholder={mode === 'signin' ? 'Enter your password' : 'Create a strong password'}
+                  autoComplete={signingIn ? "current-password" : "new-password"}
+                  minLength={signingUp ? 8 : undefined}
+                  aria-describedby={signingUp ? "password-help" : undefined}
                   value={password}
-                  onChange={(e) => { setPassword(e.target.value); if (error) setError(''); }}
-                  disabled={isLoading}
-                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  onChange={(e) => setPassword(e.target.value)}
                 />
-                {error && (
-                  <div className="form-error animate-shake flex items-center gap-1.5" role="alert">
-                    <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    {error}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  className="btn-icon-secondary absolute right-1 top-1/2 -translate-y-1/2"
+                  aria-label={visible ? "Hide password" : "Show password"}
+                  onClick={() => setVisible(!visible)}
+                >
+                  {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
-
-              <button
-                type="submit"
-                disabled={isLoading || !email.trim() || !password.trim()}
-                className={`btn-primary w-full gap-2 ${isLoading || !email.trim() || !password.trim() ? 'opacity-50 cursor-not-allowed' : ''}`}
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {mode === 'signin' ? 'Signing in…' : 'Creating account…'}
-                  </>
-                ) : (
-                  <>
-                    <Shield className="w-4 h-4" />
-                    {mode === 'signin' ? 'Sign In' : 'Create Account'}
-                  </>
-                )}
-              </button>
-
-              <div className="text-center text-sm text-gray-600">
-                {mode === 'signin' ? (
-                  <button type="button" className="text-baylor-green hover:underline" onClick={() => setMode('signup')}>
-                    Need an account? Create one
-                  </button>
-                ) : (
-                  <button type="button" className="text-baylor-green hover:underline" onClick={() => setMode('signin')}>
-                    Already have an account? Sign in
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="text-center mt-6 text-sm text-gray-500">
-          <p>© {new Date().getFullYear()} Baylor University – Human Sciences & Design</p>
-          <p className="mt-1">Authorized users only</p>
-        </div>
+              {signingUp && (
+                <p id="password-help" className="text-sm text-gray-600 mt-2">
+                  8 characters minimum
+                </p>
+              )}
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-red-800 rounded-lg bg-red-50 p-3">
+              {error}
+            </p>
+          )}
+          <button
+            className="btn-primary w-full"
+            type="submit"
+            disabled={busy || (signingUp && !name.trim())}
+          >
+            {signingIn ? "Sign in" : signingUp ? "Create account" : "Send reset link"}
+            {busy ? <Loader2 className="animate-spin" size={17} /> : <ArrowRight size={17} />}
+          </button>
+        </form>
+      )}
+      <div className="mt-6 pt-5 border-t border-gray-100 text-center text-sm text-gray-600">
+        {signingIn ? (
+          <button
+            type="button"
+            className="text-baylor-green font-bold underline underline-offset-4"
+            disabled={busy}
+            onClick={() => change("signup")}
+          >
+            Request access
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="text-baylor-green font-bold inline-flex items-center gap-2"
+            disabled={busy}
+            onClick={() => change("signin")}
+          >
+            <ArrowLeft size={15} />
+            Back to sign in
+          </button>
+        )}
       </div>
-    </div>
+    </AccessLayout>
   );
 }
-
-export default Login; 

@@ -168,13 +168,15 @@ try {
   await btn(applicant, "Request access").click();
   await register(applicant, "manual");
   await verify(applicant, "manual");
-  await title(applicant, "Waiting for approval").waitFor();
+  await title(applicant, "Pending admin approval").waitFor();
+  assert.equal(await applicant.locator("main ol").count(), 0);
+  assert.equal(await applicant.getByText(/opens automatically once approved/i).count(), 0);
   const account = await auth.getUserByEmail(addr("manual"));
   const pendingProfile = (await db.doc("users/" + account.uid).get()).data();
   assert.equal(pendingProfile.displayName, "Test manual");
   assert.equal(pendingProfile.lastActiveAt, undefined);
   await applicant.reload();
-  await title(applicant, "Waiting for approval").waitFor();
+  await title(applicant, "Pending admin approval").waitFor();
   await shot(applicant, "pending");
   const row = agent.getByText(addr("manual"), { exact: true }).locator("..").locator("..");
   await btn(row, "Approve access").click();
@@ -238,7 +240,7 @@ try {
   await retry.locator("#password").fill(password);
   await btn(retry, "Create account").click();
   await title(retry, "Couldn’t check access").waitFor();
-  assert.equal(await title(retry, "Waiting for approval").count(), 0);
+  assert.equal(await title(retry, "Pending admin approval").count(), 0);
   await btn(retry, "Try again").click();
   await title(retry, "Verify your email").waitFor();
   assert.equal(errors.length, 1);

@@ -73,7 +73,7 @@ export function VerificationActions() {
 
 const explanations = {
   verify: ["Verify your email", null],
-  pending: ["Waiting for approval", "The dashboard opens automatically once approved."],
+  pending: ["Pending admin approval", null],
   disabled: ["Account disabled", null],
   declined: ["Request declined", null],
   error: ["Couldn’t check access", "Check your connection and try again."],
@@ -82,29 +82,28 @@ const explanations = {
 export default function AccountStatusScreen() {
   const { user, stage, signOut, retryProfile, mail } = useAuth();
   const [title, description] = explanations[stage] || explanations.error;
-  const step = stage === "verify" ? 1 : 2;
   return (
     <AccessLayout title={title} description={description}>
       <p className="text-gray-700 break-words">
         {stage === "verify" && mail?.sentAt && "Open the link sent to "}
         <strong>{user.email}</strong>
       </p>
-      {["verify", "pending"].includes(stage) && (
+      {stage === "verify" && (
         <ol className="my-5 rounded-xl bg-gray-50 p-4 space-y-3">
           {["Account created", "Email verification", "Department approval"].map((name, index) => (
             <li
               key={name}
               className="flex items-center gap-3 text-sm"
-              aria-current={index === step ? "step" : undefined}
+              aria-current={index === 1 ? "step" : undefined}
             >
-              {index < step ? (
+              {index === 0 ? (
                 <Check className="text-baylor-green" size={18} />
               ) : (
-                <Clock3 size={18} className={index === step ? "text-amber-700" : "text-gray-400"} />
+                <Clock3 size={18} className={index === 1 ? "text-amber-700" : "text-gray-400"} />
               )}
               <span className="flex-1">{name}</span>
               <span className="text-gray-600">
-                {index < step ? "Complete" : index === step ? "Pending" : "Next"}
+                {index === 0 ? "Complete" : index === 1 ? "Pending" : "Next"}
               </span>
             </li>
           ))}

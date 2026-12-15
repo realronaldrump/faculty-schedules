@@ -18,9 +18,9 @@ import {
   where,
   serverTimestamp,
   orderBy,
-  writeBatch,
 } from "firebase/firestore";
 import { db } from "../../firebase";
+import { operation } from "../../utils/operationsClient";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useData } from "../../contexts/DataContext.jsx";
 import { useUI } from "../../contexts/UIContext.jsx";
@@ -93,7 +93,6 @@ import SettingsPanel from "./monitoring/SettingsPanel";
 import SelectDropdown from "../SelectDropdown";
 import { pluralize } from "../../utils/pluralize";
 
-const MAX_FIRESTORE_BATCH_WRITES = 400;
 
 const toLocalDateToken = (value) => {
   if (!value || typeof value !== "string") return "";
@@ -112,30 +111,6 @@ const parseImportDateRange = (importItem) => {
   return safeStart <= safeEnd
     ? { start: safeStart, end: safeEnd }
     : { start: safeEnd, end: safeStart };
-};
-
-const mergeDateRanges = (ranges = []) => {
-  const normalized = ranges
-    .filter((range) => range?.start && range?.end)
-    .map((range) =>
-      range.start <= range.end
-        ? { start: range.start, end: range.end }
-        : { start: range.end, end: range.start },
-    )
-    .sort((a, b) => a.start.localeCompare(b.start));
-
-  if (normalized.length === 0) return [];
-  const merged = [normalized[0]];
-  for (let i = 1; i < normalized.length; i += 1) {
-    const current = normalized[i];
-    const previous = merged[merged.length - 1];
-    if (current.start <= previous.end) {
-      if (current.end > previous.end) previous.end = current.end;
-    } else {
-      merged.push({ ...current });
-    }
-  }
-  return merged;
 };
 
 const buildImportItemMergeKey = (item) => {
@@ -227,7 +202,7 @@ const chunkArray = (items = [], size = 1) => {
 };
 
 const TemperatureMonitoring = () => {
-  const { loading: authLoading, user } = useAuth();
+  const { loading: authLoading, user, isOwner } = useAuth();
   const { spacesList = [], spacesByKey, roomsLoading } = useData();
   const { showNotification } = useUI();
   const mapRef = useRef(null);
@@ -276,6 +251,12 @@ const TemperatureMonitoring = () => {
   const [historicalEnd, setHistoricalEnd] = useState("");
   const [historicalSpaceKey, setHistoricalSpaceKey] = useState("");
   const [historicalDocs, setHistoricalDocs] = useState([]);
+  const historyRequest = useRef(0);
+  useEffect(()=>{
+    historyRequest.current++;
+    setHistoricalDocs([]);
+    setHistoricalLoading(false);
+  },[selectedBuilding,historicalStart,historicalEnd]);
   const [historicalLoading, setHistoricalLoading] = useState(false);
   const [buildingIsHidden, setBuildingIsHidden] = useState(false);
 
@@ -1054,6 +1035,7 @@ const TemperatureMonitoring = () => {
 
   useEffect(() => {
     if (authLoading || !user) return;
+    setSnapshotDocs([]);
     if (!selectedBuilding || !selectedDate) return;
     let active = true;
     const loadSnapshots = async () => {
@@ -1074,7 +1056,9 @@ const TemperatureMonitoring = () => {
         }));
         setSnapshotDocs(items);
       } catch (error) {
-        console.error("Error loading snapshots:", error);
+        if (!active) return;
+        setSnapshotDocs([]);
+        console.warn("Snapshot load failed",error.code);
         showNotification(
           "error",
           "Snapshot Load Failed",
@@ -1318,243 +1302,23 @@ const TemperatureMonitoring = () => {
     }
   };
 
-  const deleteDocRefsInBatches = async (docRefs = []) => {
-    const uniqueRefs = [];
-    const seenPaths = new Set();
-    docRefs.forEach((refItem) => {
-      if (!refItem?.path) return;
-      if (seenPaths.has(refItem.path)) return;
-      seenPaths.add(refItem.path);
-      uniqueRefs.push(refItem);
-    });
-    if (uniqueRefs.length === 0) return 0;
-
-    let batch = writeBatch(db);
-    let operationCount = 0;
-    let deletedCount = 0;
-    for (const refItem of uniqueRefs) {
-      batch.delete(refItem);
-      operationCount += 1;
-      deletedCount += 1;
-      if (operationCount >= MAX_FIRESTORE_BATCH_WRITES) {
-        await batch.commit();
-        batch = writeBatch(db);
-        operationCount = 0;
-      }
-    }
-    if (operationCount > 0) {
-      await batch.commit();
-    }
-    return deletedCount;
-  };
-
-  const refreshDeviceDateBounds = async (deviceId) => {
-    if (!deviceId) return;
-    const readingsSnap = await getDocs(
-      query(
-        collection(db, "temperatureDeviceReadings"),
-        where("deviceId", "==", deviceId),
-      ),
-    );
-
-    let earliestLocalTimestamp = "";
-    let latestLocalTimestamp = "";
-    let earliestUtcDate = null;
-    let latestUtcDate = null;
-
-    readingsSnap.docs.forEach((docSnap) => {
-      const samples = docSnap.data()?.samples || {};
-      Object.values(samples).forEach((sample) => {
-        const rawLocal = (sample?.rawLocal || "").toString();
-        if (rawLocal) {
-          if (!earliestLocalTimestamp || rawLocal < earliestLocalTimestamp) {
-            earliestLocalTimestamp = rawLocal;
-          }
-          if (!latestLocalTimestamp || rawLocal > latestLocalTimestamp) {
-            latestLocalTimestamp = rawLocal;
-          }
-        }
-        const utcValue = sample?.utc?.toDate
-          ? sample.utc.toDate()
-          : sample?.utc instanceof Date
-            ? sample.utc
-            : null;
-        if (utcValue) {
-          if (!earliestUtcDate || utcValue < earliestUtcDate) {
-            earliestUtcDate = utcValue;
-          }
-          if (!latestUtcDate || utcValue > latestUtcDate) {
-            latestUtcDate = utcValue;
-          }
-        }
-      });
-    });
-
-    await setDoc(
-      doc(db, "temperatureDevices", deviceId),
-      {
-        earliestLocalTimestamp: earliestLocalTimestamp || null,
-        latestLocalTimestamp: latestLocalTimestamp || null,
-        earliestUtc: earliestUtcDate ? Timestamp.fromDate(earliestUtcDate) : null,
-        latestUtc: latestUtcDate ? Timestamp.fromDate(latestUtcDate) : null,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
-  };
-
   const handleDeleteRoomData = async () => {
-    const targetSpaceKey = normalizeSingleSpaceKey(deleteRoomSpaceKey || "");
-    if (!selectedBuilding || !targetSpaceKey) return;
-
+    const target=normalizeSingleSpaceKey(deleteRoomSpaceKey);
+    if (!isOwner || !target || !selectedBuilding || deletingRoomData) return;
     setShowDeleteRoomDataConfirm(false);
     setDeletingRoomData(true);
     try {
-      const buildingName = selectedBuildingName || selectedBuilding;
-      const roomLabel = getSpaceLabel(
-        roomLookup[targetSpaceKey] || { id: targetSpaceKey },
-        spacesByKey,
-      );
-
-      const roomImportDocs = await loadBuildingScopedDocs({
-        collectionName: "temperatureImports",
-        buildingCode: selectedBuilding,
-        buildingName,
-      });
-      const roomImports = roomImportDocs
-        .map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        }))
-        .filter(
-          (item) =>
-            normalizeSingleSpaceKey(item?.spaceKey || "") === targetSpaceKey,
-        );
-
-      const roomImportRefs = roomImports.map((item) =>
-        doc(db, "temperatureImports", item.id),
-      );
-
-      const aggregateDocs = await loadBuildingScopedDocs({
-        collectionName: "temperatureRoomAggregates",
-        buildingCode: selectedBuilding,
-        buildingName,
-        codeConstraints: [where("spaceKey", "==", targetSpaceKey)],
-      });
-
-      const snapshotDocsForRoom = await loadBuildingScopedDocs({
-        collectionName: "temperatureRoomSnapshots",
-        buildingCode: selectedBuilding,
-        buildingName,
-        codeConstraints: [where("spaceKey", "==", targetSpaceKey)],
-      });
-
-      const mappedDeviceDocs = await loadBuildingScopedDocs({
-        collectionName: "temperatureDevices",
-        buildingCode: selectedBuilding,
-        buildingName,
-        codeConstraints: [where("mapping.spaceKey", "==", targetSpaceKey)],
-      });
-
-      const deviceDateRanges = new Map();
-      const deviceIdsFromImports = new Set();
-      roomImports.forEach((item) => {
-        const deviceId = (item?.deviceId || "").toString().trim();
-        if (!deviceId) return;
-        deviceIdsFromImports.add(deviceId);
-        const nextRanges = deviceDateRanges.get(deviceId) || [];
-        const dateRange = parseImportDateRange(item);
-        if (dateRange) {
-          nextRanges.push(dateRange);
-        }
-        deviceDateRanges.set(deviceId, nextRanges);
-      });
-
-      const readingsRefMap = new Map();
-      const affectedDeviceIds = new Set();
-      for (const deviceId of deviceIdsFromImports) {
-        const mergedRanges = mergeDateRanges(deviceDateRanges.get(deviceId) || []);
-        if (mergedRanges.length === 0) {
-          const readingsSnap = await getDocs(
-            query(
-              collection(db, "temperatureDeviceReadings"),
-              where("deviceId", "==", deviceId),
-            ),
-          );
-          readingsSnap.docs.forEach((docSnap) => {
-            readingsRefMap.set(docSnap.ref.path, docSnap.ref);
-            affectedDeviceIds.add(deviceId);
-          });
-          continue;
-        }
-
-        for (const range of mergedRanges) {
-          const readingsSnap = await getDocs(
-            query(
-              collection(db, "temperatureDeviceReadings"),
-              where("deviceId", "==", deviceId),
-              where("dateLocal", ">=", range.start),
-              where("dateLocal", "<=", range.end),
-            ),
-          );
-          readingsSnap.docs.forEach((docSnap) => {
-            readingsRefMap.set(docSnap.ref.path, docSnap.ref);
-            affectedDeviceIds.add(deviceId);
-          });
-        }
-      }
-
-      const deletedImports = await deleteDocRefsInBatches(roomImportRefs);
-      const deletedAggregates = await deleteDocRefsInBatches(
-        aggregateDocs.map((docSnap) => docSnap.ref),
-      );
-      const deletedSnapshots = await deleteDocRefsInBatches(
-        snapshotDocsForRoom.map((docSnap) => docSnap.ref),
-      );
-      const deletedReadings = await deleteDocRefsInBatches(
-        Array.from(readingsRefMap.values()),
-      );
-
-      const mappedDeviceIds = new Set(
-        mappedDeviceDocs.map((docSnap) => docSnap.id).filter(Boolean),
-      );
-      const devicesToRefresh = new Set([
-        ...Array.from(affectedDeviceIds),
-        ...Array.from(mappedDeviceIds),
-      ]);
-      for (const deviceId of devicesToRefresh) {
-        await refreshDeviceDateBounds(deviceId);
-      }
-
-      setImportHistory((prev) =>
-        prev.filter(
-          (item) =>
-            normalizeSingleSpaceKey(item?.spaceKey || "") !== targetSpaceKey,
-        ),
-      );
+      const result=await operation("deleteRoomData",{spaceKey:target,buildingCode:selectedBuilding});
+      setImportHistory(prev=>prev.filter(item=>normalizeSingleSpaceKey(item.spaceKey)!==target));
       setDeleteRoomSpaceKey("");
-      setImportHistoryRefresh((prev) => prev + 1);
-      setSnapshotRefreshKey((prev) => prev + 1);
-      emitTemperatureDataRefresh({
-        buildingCode: selectedBuilding,
-        updatedAt: new Date().toISOString(),
-      });
-
-      showNotification(
-        "success",
-        "Room Data Deleted",
-        `${roomLabel}: removed ${deletedImports} import logs, ${deletedReadings} reading docs, ${deletedAggregates} aggregate docs, and ${deletedSnapshots} snapshot docs.`,
-      );
-    } catch (error) {
-      console.error("Failed to delete room temperature data:", error);
-      showNotification(
-        "error",
-        "Delete Failed",
-        "Unable to delete room temperature data.",
-      );
-    } finally {
-      setDeletingRoomData(false);
-    }
+      setHistoricalDocs([]);
+      setImportHistoryRefresh(prev=>prev+1);
+      setSnapshotRefreshKey(prev=>prev+1);
+      emitTemperatureDataRefresh({buildingCode:selectedBuilding,updatedAt:new Date().toISOString()});
+      showNotification("success","Temperature records removed",String(result.removed)+" records");
+    } catch(error) {
+      showNotification("error","Couldn’t delete room data",error.message);
+    } finally {setDeletingRoomData(false);}
   };
 
   const handleAddSnapshotTime = () => {
@@ -2272,6 +2036,7 @@ const TemperatureMonitoring = () => {
             const samples = data?.samples || {};
             dayDocCache.set(docId, {
               exists: true,
+              spaceKey:data.spaceKey, buildingCode:data.buildingCode,
               samples,
               sampleCount:
                 Number(data?.sampleCount) || Object.keys(samples).length,
@@ -2479,6 +2244,9 @@ const TemperatureMonitoring = () => {
           const docId = toDeviceDayId(deviceId, dateKey);
           const dayRef = doc(db, "temperatureDeviceReadings", docId);
           const cachedDay = dayDocCache.get(docId);
+          if (cachedDay?.exists && ((cachedDay.spaceKey && cachedDay.spaceKey!==spaceKey) ||
+            (cachedDay.buildingCode && cachedDay.buildingCode!==selectedBuilding)))
+            throw new Error("This device already has readings for another room on "+dateKey+".");
           let dayExists = Boolean(cachedDay?.exists);
           let existingSamples = cachedDay?.samples || {};
           let existingSampleCount = Number(cachedDay?.sampleCount) || 0;
@@ -2487,6 +2255,9 @@ const TemperatureMonitoring = () => {
             const daySnap = await getDoc(dayRef);
             if (daySnap.exists()) {
               const existingData = daySnap.data();
+              if ((existingData.spaceKey && existingData.spaceKey !== spaceKey) ||
+                  (existingData.buildingCode && existingData.buildingCode !== selectedBuilding))
+                throw new Error("This device already has readings for another room on "+dateKey+".");
               existingSamples = existingData?.samples || {};
               existingSampleCount =
                 Number(existingData?.sampleCount) ||
@@ -2540,7 +2311,7 @@ const TemperatureMonitoring = () => {
             timezone,
             updatedAt: serverTimestamp(),
           };
-          if (!dayExists) metadata.createdAt = serverTimestamp();
+          if (!dayExists) {metadata.createdAt = serverTimestamp(); metadata.spaceKey=spaceKey;}
           const updatePayload = { ...metadata };
           if (dayExists) {
             Object.entries(newEntries).forEach(([minuteKey, sample]) => {
@@ -2562,7 +2333,7 @@ const TemperatureMonitoring = () => {
           const mergedSamples = { ...existingSamples, ...newEntries };
           const mergedSampleCount = existingSampleCount + newCount;
           dayDocCache.set(docId, {
-            exists: true,
+            exists: true, spaceKey, buildingCode:selectedBuilding,
             samples: mergedSamples,
             sampleCount: mergedSampleCount,
           });
@@ -2894,7 +2665,7 @@ const TemperatureMonitoring = () => {
         const data = docSnap.data();
         const device = deviceDocs[data.deviceId];
         const spaceKey = normalizeSingleSpaceKey(
-          device?.mapping?.spaceKey || device?.spaceKey || "",
+          data.spaceKey || device?.mapping?.spaceKey || device?.spaceKey || "",
         );
         if (!spaceKey) continue;
         const samples = data.samples || {};
@@ -2964,6 +2735,8 @@ const TemperatureMonitoring = () => {
       );
       return;
     }
+    const request=++historyRequest.current;
+    setHistoricalDocs([]);
     setHistoricalLoading(true);
     try {
       const buildingName = selectedBuildingName || selectedBuilding;
@@ -2991,16 +2764,17 @@ const TemperatureMonitoring = () => {
           };
         })
         .filter(Boolean);
-      setHistoricalDocs(normalizedDocs);
+      if(request===historyRequest.current)setHistoricalDocs(normalizedDocs);
     } catch (error) {
-      console.error("Historical load error:", error);
+      if(request!==historyRequest.current)return;
+      console.warn("Historical load failed",error.code);
       showNotification(
         "error",
         "Historical Load Failed",
         "Unable to load historical snapshot data.",
       );
     } finally {
-      setHistoricalLoading(false);
+      if(request===historyRequest.current)setHistoricalLoading(false);
     }
   };
 
@@ -4095,7 +3869,7 @@ const TemperatureMonitoring = () => {
         )}
       </div>
 
-      <div className="bg-rose-50 border border-rose-200 rounded-lg p-4 space-y-3">
+      {isOwner && <div className="bg-rose-50 border border-rose-200 rounded-lg p-4 space-y-3">
         <div>
           <h3 className="text-sm font-semibold text-rose-900">
             Delete Room Import Data
@@ -4132,7 +3906,7 @@ const TemperatureMonitoring = () => {
             {deletingRoomData ? "Deleting…" : "Delete Room Data"}
           </button>
         </div>
-      </div>
+      </div>}
 
       <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -4696,17 +4470,8 @@ const TemperatureMonitoring = () => {
     viewMode === "historical";
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">
-          Temperature Monitoring
-        </h1>
-        <p className="text-gray-600">
-          Track room temperatures, import sensor data, and visualize daily
-          snapshots.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <h2 className="text-xl font-semibold text-baylor-green">Temperature Monitoring</h2>
 
       {/* Filter Bar - Sticky */}
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm sticky top-0 z-10">

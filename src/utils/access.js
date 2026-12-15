@@ -16,7 +16,7 @@ export const requestPath = "/?access=request";
 const notices = {
   invite: {
     subject: "You’re invited to the HSD Dashboard",
-    text: "Use this email address to sign up for the HSD Dashboard. Your invitation expires in 7 days.",
+    text: "Use this email address to sign up for the HSD Dashboard.",
     path: requestPath,
   },
   approved: {
@@ -26,13 +26,23 @@ const notices = {
   },
 };
 
-export function accessMessage(type) {
+export function accessMessage(type, expiresAt) {
   const { subject, text, path } = notices[type];
-  return { subject, text: text + "\n\n" + dashboardOrigin + path };
+  const expiry =
+    type === "invite" && expiresAt
+      ? " Your invitation expires " +
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/Chicago",
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(new Date(expiresAt)) +
+        " Central."
+      : "";
+  return { subject, text: text + expiry + "\n\n" + dashboardOrigin + path };
 }
 
-export function draftLink(email, type) {
-  const { subject, text } = accessMessage(type);
+export function draftLink(email, type, expiresAt) {
+  const { subject, text } = accessMessage(type, expiresAt);
   return (
     "mailto:" +
     encodeURIComponent(email).replace("%40", "@") +

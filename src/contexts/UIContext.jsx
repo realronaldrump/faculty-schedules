@@ -38,7 +38,8 @@ export const UIProvider = ({ children, uid }) => {
   const [pinnedPages, setPinnedPages] = useState(() => {
     try {
       const savedPins = readPreference('pinnedPages', uid);
-      const parsed = savedPins ? JSON.parse(savedPins) : [];
+      const parsed = savedPins ? JSON.parse(savedPins) :
+        ["people-directory","faculty-schedules","email-lists","student-schedules","room-schedules"];
       if (!Array.isArray(parsed)) return [];
       return Array.from(new Set(parsed));
     } catch (error) {

@@ -13,10 +13,10 @@ import { VerificationActions } from "../AccountStatusScreen";
 
 import { formatTime, LoadStatus } from "./AccessList";
 
-function DraftActions({ email, type }) {
+function DraftActions({ email, type, expiresAt }) {
   const [copied, setCopied] = useState(false);
   const [fallback, setFallback] = useState(false);
-  const message = accessMessage(type);
+  const message = accessMessage(type, expiresAt);
   async function copy() {
     try {
       await navigator.clipboard.writeText(message.text);
@@ -27,7 +27,7 @@ function DraftActions({ email, type }) {
   }
   return (
     <div className="flex flex-wrap gap-2">
-      <a className="btn-secondary-sm min-h-10" href={draftLink(email, type)}>
+      <a className="btn-secondary-sm min-h-10" href={draftLink(email, type, expiresAt)}>
         <Mail size={15} />
         Open email draft
       </a>
@@ -75,8 +75,8 @@ function GrantDialog({ people, isOwner, onClose, directoryError }) {
     const done = [];
     for (const person of selected) {
       try {
-        await accessAction("invite", { email: person.email, personId: person.id });
-        done.push(person);
+        const result = await accessAction("invite", { email: person.email, personId: person.id });
+        done.push({ ...person, expiresAt: result.expiresAt });
       } catch (error) {
         done.push({ ...person, error: error.message });
       }
@@ -123,7 +123,7 @@ function GrantDialog({ people, isOwner, onClose, directoryError }) {
               ) : (
                 <>
                   <p className="text-baylor-green text-sm">Preapproved for seven days</p>
-                  <DraftActions email={person.email} type="invite" />
+                  <DraftActions email={person.email} type="invite" expiresAt={person.expiresAt} />
                 </>
               )}
             </div>
@@ -363,7 +363,7 @@ function Inbox() {
               <div className="min-w-0">
                 <p className="font-semibold break-words">{row.email}</p>
                 <p className="text-xs text-gray-600 mb-2">Expires {formatTime(row.expiresAt)}</p>
-                <DraftActions type="invite" email={row.email} />
+                <DraftActions type="invite" email={row.email} expiresAt={row.expiresAt.toMillis()} />
               </div>
               <button className="btn-ghost" onClick={() => setDecision({ action: "cancel", row })}>
                 Cancel invitation

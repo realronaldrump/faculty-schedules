@@ -4,12 +4,14 @@ import CourseDetailModal from './CourseDetailModal';
 import { parseTime, formatMinutesToLabel, formatTimeRange } from '../../utils/timeUtils';
 import { getBuildingDisplay, splitMultiRoom } from '../../utils/locationService';
 import { useAppConfig } from '../../contexts/AppConfigContext';
-import { onActivateKey } from '../../utils/keyboard';
+import { groupRoomPatterns, roomGridStart, meetingPattern, layoutRoomEvents } from "./roomSchedule";
+import { dayCodeForDate } from "../../utils/scheduleMeetings";
+import ScheduledInstructors from "./ScheduledInstructors";
 
 const WeekView = ({
-  scheduleData,
-  filteredRooms,
-  selectedRoom,
+  weeklyRoomSchedules,
+  daysToShow,
+  now,
   weekViewMode,
   density,
   onShowContactCard,
@@ -17,101 +19,7 @@ const WeekView = ({
   onPrint
 }) => {
   const { buildingConfigVersion } = useAppConfig();
-  const dayOrder = ['M', 'T', 'W', 'R', 'F'];
-
-  // Course detail card state
   const [selectedCourse, setSelectedCourse] = useState(null);
-
-  // Time scale configuration (dynamic 8:00 AM to last class end)
-  const dayStartMinutes = 8 * 60;
-
-  const splitInstructorNames = (value) => {
-    if (!value) return [];
-    return String(value)
-      .split(/;|\/|\s+&\s+|\s+and\s+/i)
-      .map((part) => part.replace(/\[[^\]]*\]/g, '').replace(/\([^)]*\)/g, '').trim())
-      .filter(Boolean);
-  };
-
-  const getInstructorNames = (item) => {
-    if (Array.isArray(item?.instructorNames) && item.instructorNames.length > 0) {
-      return item.instructorNames;
-    }
-    const fallback = item?.Instructor || item?.instructorName || '';
-    return splitInstructorNames(fallback);
-  };
-
-  const getInstructorEntries = (item) => {
-    const names = getInstructorNames(item);
-    if (names.length === 0) return [];
-    const ids = Array.isArray(item?.instructorIds) ? item.instructorIds.filter(Boolean) : [];
-    if (ids.length === names.length) {
-      return names.map((name, idx) => ({ name, id: ids[idx] }));
-    }
-    if (ids.length === 1 && names.length === 1) {
-      return [{ name: names[0], id: ids[0] }];
-    }
-    return names.map((name) => ({ name }));
-  };
-
-  const renderInstructorButtons = (item) => {
-    const entries = getInstructorEntries(item);
-    if (entries.length === 0) return <span>—</span>;
-    return entries.map((entry, idx) => {
-      const label = `${entry.name}${idx < entries.length - 1 ? ' / ' : ''}`;
-      if (!onShowContactCard) return <span key={`${entry.name}-${idx}`}>{label}</span>;
-      return (
-        <button
-          key={`${entry.name}-${idx}`}
-          type="button"
-          className="hover:underline"
-          onClick={(e) => {
-            e.stopPropagation();
-            onShowContactCard(entry.id || entry.name, entry.name);
-          }}
-        >
-          {label}
-        </button>
-      );
-    });
-  };
-
-  // Calculate weekly room schedules
-  const weeklyRoomSchedules = useMemo(() => {
-    const schedules = {};
-    const roomsToShow = selectedRoom ? [selectedRoom] : filteredRooms;
-
-    // Filter days based on week view mode
-    let daysToShow = dayOrder;
-    if (weekViewMode === 'mwf') daysToShow = ['M', 'W', 'F'];
-    else if (weekViewMode === 'tr') daysToShow = ['T', 'R'];
-    else if (weekViewMode === 'mw') daysToShow = ['M', 'W'];
-    else if (weekViewMode === 'trf') daysToShow = ['T', 'R', 'F'];
-
-    roomsToShow.forEach(room => {
-      schedules[room] = {};
-      daysToShow.forEach(day => {
-        schedules[room][day] = scheduleData
-          .filter(item => {
-            const roomMatch = splitMultiRoom(item.Room || '').includes(room);
-            const dayMatch = item.Day === day;
-            const timeMatch = item['Start Time'] && item['End Time'];
-            return roomMatch && dayMatch && timeMatch;
-          })
-          .reduce((acc, item) => {
-            // Deduplicate identical sessions (e.g., cross-listed courses)
-            const key = `${item.Course}-${item['Start Time']}-${item['End Time']}`;
-            if (!acc.some(i => `${i.Course}-${i['Start Time']}-${i['End Time']}` === key)) {
-              acc.push(item);
-            }
-            return acc;
-          }, [])
-          .sort((a, b) => parseTime(a['Start Time']) - parseTime(b['Start Time']));
-      });
-    });
-
-    return schedules;
-  }, [scheduleData, filteredRooms, selectedRoom, weekViewMode]);
 
   const allVisibleSessions = useMemo(() => {
     const sessions = [];
@@ -123,6 +31,7 @@ const WeekView = ({
     return sessions;
   }, [weeklyRoomSchedules]);
 
+  const dayStartMinutes = roomGridStart(allVisibleSessions);
   const latestEndMinutes = useMemo(() => {
     let maxEnd = 18 * 60; // default to 6:00 PM if nothing scheduled
     allVisibleSessions.forEach(item => {
@@ -141,13 +50,13 @@ const WeekView = ({
       labels.push(t);
     }
     return labels;
-  }, [latestEndMinutes]);
+  }, [latestEndMinutes, dayStartMinutes]);
   const totalMinutes = Math.max(0, latestEndMinutes - dayStartMinutes);
 
   // Open/close handlers for course detail card
   const openCourseCard = (item) => {
     if (!item) return;
-    const pattern = item.__pattern || normalizePattern(getMeetingPattern(item.Course, item['Start Time'], item['End Time']) || item.Day || '');
+    const pattern = item.__pattern || meetingPattern(item);
     const room = item.__room || splitMultiRoom(item.Room || '')[0] || '';
     const building = getBuildingDisplay(room);
     setSelectedCourse({ item, pattern, room, building });
@@ -155,50 +64,7 @@ const WeekView = ({
 
   const closeCourseCard = () => setSelectedCourse(null);
 
-  // Get meeting pattern for a course
-  const getMeetingPattern = (courseCode, startTime, endTime) => {
-    const course = scheduleData.find(item =>
-      item.Course === courseCode &&
-      item['Start Time'] === startTime &&
-      item['End Time'] === endTime
-    );
-
-    if (course && course.meetingPatterns) {
-      return course.meetingPatterns.map(p => p.day).join('');
-    }
-
-    // Fallback to Day field
-    return course?.Day || '';
-  };
-
-  // Normalize a meeting pattern string to ordered unique chars (e.g., "WFM" -> "MWF")
-  const normalizePattern = (patternStr) => {
-    if (!patternStr) return '';
-    const order = ['M', 'T', 'W', 'R', 'F'];
-    const set = new Set((patternStr || '').split('').filter(Boolean));
-    return order.filter(d => set.has(d)).join('');
-  };
-
-  // Classify a pattern into "MWF" vs "TR" buckets
-  const classifyPattern = (patternStr) => {
-    const p = normalizePattern(patternStr);
-    if (!p) return 'MWF'; // default bucket
-    const onlyTR = [...p].every(d => d === 'T' || d === 'R');
-    return onlyTR ? 'TR' : 'MWF';
-  };
-
-  // Filter days to show based on week view mode
-  const daysToShow = useMemo(() => {
-    if (weekViewMode === 'mwf') return ['M', 'W', 'F'];
-    else if (weekViewMode === 'tr') return ['T', 'R'];
-    else if (weekViewMode === 'mw') return ['M', 'W'];
-    else if (weekViewMode === 'trf') return ['T', 'R', 'F'];
-    return dayOrder;
-  }, [weekViewMode]);
-
-  // Get current time for highlighting
-  const now = new Date();
-  const currentDay = ['M', 'T', 'W', 'R', 'F'][now.getDay() - 1];
+  const currentDay = dayCodeForDate(now);
   const currentTime = now.getHours() * 60 + now.getMinutes();
 
   // Calculate cell position and size for a schedule item (consistent scale)
@@ -237,127 +103,25 @@ const WeekView = ({
     return groups;
   }, [weeklyRoomSchedules, buildingConfigVersion]);
 
-  // Build per-building schedules split into two grids: MWF and TR.
-  // Each class appears ONCE per room (de-duped across days), with meeting pattern stored on the item.
   const buildingPatternSchedules = useMemo(() => {
-    const roomsToShow = selectedRoom ? [selectedRoom] : filteredRooms;
-    const result = {}; // { [building]: { MWF: { [room]: item[] }, TR: { [room]: item[] } } }
-    const seen = new Set(); // de-dup per Course/Start/End/Room
-
-    // Ensure stable room lists per building even if empty
-    const allRoomsByBuilding = {};
-    roomsToShow.forEach(room => {
-      const b = getBuildingDisplay(room);
-      if (!allRoomsByBuilding[b]) allRoomsByBuilding[b] = new Set();
-      allRoomsByBuilding[b].add(room);
-    });
-
-    scheduleData.forEach(item => {
-      if (!item || !item['Start Time'] || !item['End Time']) return;
-
-      const itemRooms = splitMultiRoom(item.Room || '')
-        .filter(r => roomsToShow.includes(r));
-
-      if (itemRooms.length === 0) return;
-
-      const pattern = normalizePattern(getMeetingPattern(item.Course, item['Start Time'], item['End Time']) || item.Day || '');
-      const bucket = classifyPattern(pattern);
-
-      itemRooms.forEach(room => {
-        const key = `${item.Course}|${item['Start Time']}|${item['End Time']}|${room}`;
-        if (seen.has(key)) return; // already placed for this room (avoid one-per-day duplicates)
-        seen.add(key);
-
-        const building = getBuildingDisplay(room);
-        if (!result[building]) result[building] = { MWF: {}, TR: {} };
-        if (!result[building][bucket][room]) result[building][bucket][room] = [];
-        // stash normalized meeting pattern for rendering
-        result[building][bucket][room].push({ ...item, __pattern: pattern, __room: room });
-      });
-    });
-
-    // Ensure empty arrays exist for all rooms in both buckets, keep stable sort
-    Object.entries(allRoomsByBuilding).forEach(([b, set]) => {
-      if (!result[b]) result[b] = { MWF: {}, TR: {} };
-      const rooms = Array.from(set).sort();
-      ['MWF', 'TR'].forEach(bucket => {
-        rooms.forEach(r => {
-          if (!result[b][bucket][r]) result[b][bucket][r] = [];
-          // sort by start time
-          result[b][bucket][r].sort(
-            (a, b) => parseTime(a['Start Time']) - parseTime(b['Start Time'])
-          );
-        });
-      });
-    });
-
-    return result;
-  }, [scheduleData, filteredRooms, selectedRoom, getMeetingPattern, buildingConfigVersion]);
-
-  // --- Overlap layout: place overlapping items side-by-side per room ---
-  const layoutRoomEvents = (items) => {
-    if (!items || items.length === 0) return [];
-
-    // Normalize events with numeric times
-    const events = items
-      .map((it, idx) => ({
-        idx,
-        it,
-        start: parseTime(it['Start Time']),
-        end: parseTime(it['End Time'])
-      }))
-      .filter(e => e.start !== null && e.end !== null && e.end > e.start)
-      .sort((a, b) => a.start - b.start || a.end - b.end);
-
-    const laidOut = new Array(events.length);
-
-    let clusterStart = 0;
-    while (clusterStart < events.length) {
-      // Build a cluster of mutually-overlapping events
-      let clusterEnd = clusterStart + 1;
-      let maxEnd = events[clusterStart].end;
-      while (clusterEnd < events.length && events[clusterEnd].start < maxEnd) {
-        maxEnd = Math.max(maxEnd, events[clusterEnd].end);
-        clusterEnd++;
-      }
-
-      // Assign lanes within this cluster (greedy, first free lane)
-      const activeByLane = []; // lane -> end time
-      for (let i = clusterStart; i < clusterEnd; i++) {
-        const ev = events[i];
-        // free lanes whose events ended
-        for (let l = 0; l < activeByLane.length; l++) {
-          if (activeByLane[l] <= ev.start) activeByLane[l] = -1; // mark free
-        }
-        // find first free lane
-        let lane = activeByLane.findIndex(t => t === -1);
-        if (lane === -1) lane = activeByLane.length;
-        activeByLane[lane] = ev.end;
-        laidOut[i] = { ...ev, lane };
-      }
-
-      const lanes = activeByLane.length || 1;
-      for (let i = clusterStart; i < clusterEnd; i++) {
-        laidOut[i].lanes = lanes;
-      }
-
-      clusterStart = clusterEnd;
+    const groups = {};
+    for (const item of groupRoomPatterns(weeklyRoomSchedules)) {
+      const room = item.__room;
+      const building = getBuildingDisplay(room);
+      const pattern = item.__pattern;
+      const bucket = /^[MWF]+$/.test(pattern) ? "MWF" : /^[TR]+$/.test(pattern) ? "TR" : pattern;
+      groups[building] ??= {};
+      groups[building][bucket] ??= {};
+      groups[building][bucket][room] ??= [];
+      groups[building][bucket][room].push(item);
     }
-
-    // Map back to original item order for rendering
-    return laidOut.map(({ it, start, end, lane, lanes }) => ({
-      item: it,
-      start,
-      end,
-      lane,
-      lanes
-    }));
-  };
+    return groups;
+  }, [weeklyRoomSchedules, buildingConfigVersion]);
 
   return (
     <div className="space-y-6">
       {/* Week View Header */}
-      <div className="flex items-center justify-between no-print">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <div>
           <h2 className="text-lg font-serif font-semibold text-baylor-green">
             Weekly Schedule View
@@ -421,20 +185,21 @@ const WeekView = ({
         </div>
       </div>
 
-      {/* Room Schedules by Building (two grids per building: MWF and TR) */}
+      {allVisibleSessions.length === 0 && <p className="text-gray-600">No classes match these days and rooms.</p>}
+      {/* Room schedules by building and meeting pattern */}
       {Object.entries(roomsByBuilding).map(([building, rooms]) => (
         <div key={building} className="space-y-6 week-view-section">
-          {['MWF', 'TR'].map((bucket) => (
+          {Object.keys(buildingPatternSchedules[building] || {}).map((bucket) => (
             <div key={`${building}-${bucket}`} className="space-y-4">
               <h3 className="text-lg font-semibold text-baylor-green flex items-center">
                 <MapPin className="mr-2 text-baylor-gold" size={20} />
-                {building} <span className="ml-2 text-gray-500 font-normal">({bucket})</span>
+                {building} <span className="ml-2 text-gray-500 font-normal">({daysToShow.filter((day) => bucket.includes(day)).join("")})</span>
               </h3>
 
               <div className="flex bg-white rounded-lg border border-gray-200">
                 {/* Time Axis */}
-                <div className="w-24 flex-shrink-0">
-                  <div className="h-[5.5rem] p-3 font-serif font-semibold text-baylor-green border-r border-gray-200 border-b-2 border-baylor-green bg-gray-50 flex items-end">Time</div>
+                <div className="w-20 flex-shrink-0">
+                  <div className="h-12 p-3 font-serif font-semibold text-baylor-green border-r border-gray-200 border-b-2 border-baylor-green bg-gray-50 flex items-end">Time</div>
                   <div className="relative" style={{ height: `${totalMinutes * pixelsPerMinute}px` }}>
                     {hourTicks.map((tick) => (
                       <div key={`time-${tick}`} className="absolute w-full" style={{ top: `${(tick - dayStartMinutes) * pixelsPerMinute}px`, height: `${60 * pixelsPerMinute}px` }}>
@@ -451,12 +216,12 @@ const WeekView = ({
 
                 {/* Schedule Grid (Rooms only across the top; classes plotted once with meeting pattern) */}
                 <div className="flex-grow overflow-x-auto">
-                  <div className="min-w-[900px]">
+                  <div style={{ minWidth: Math.max(640, rooms.length * 140) }}>
                     {/* Room Header */}
                     <div className="sticky top-0 bg-white z-10">
                       <div className="flex border-b-2 border-baylor-green bg-gray-50">
                         {rooms.map(room => (
-                          <div key={`${bucket}-hdr-${room}`} className="flex-1 p-3 text-center font-serif font-semibold text-baylor-green border-r border-gray-200 last:border-r-0">
+                          <div key={`${bucket}-hdr-${room}`} className="h-12 flex-1 p-3 truncate text-center font-serif font-semibold text-baylor-green border-r border-gray-200 last:border-r-0">
                             {room.replace(building, '').trim()}
                           </div>
                         ))}
@@ -484,11 +249,11 @@ const WeekView = ({
                               right: 'auto'
                             };
 
-                            const pattern = item.__pattern || normalizePattern(getMeetingPattern(item.Course, item['Start Time'], item['End Time']));
+                            const pattern = item.__pattern || meetingPattern(item);
                             const isCurrent =
                               (pattern || '').includes(currentDay) &&
                               currentTime >= parseTime(item['Start Time']) &&
-                              currentTime <= parseTime(item['End Time']);
+                              currentTime < parseTime(item['End Time']);
 
                             return (
                               <div
@@ -499,14 +264,14 @@ const WeekView = ({
                                     : 'bg-baylor-green hover:bg-baylor-gold hover:text-baylor-green'
                                   }`}
                                 title={`${item.Course} • ${item['Start Time']} – ${item['End Time']} • ${pattern}`}
-                                onClick={() => openCourseCard(item)}
-                                role="button"
-                                tabIndex={0}
-                                onKeyDown={onActivateKey(() => openCourseCard(item))}
                               >
+                                <button type="button" className="absolute inset-0"
+                                  aria-label={`View ${item.Course} in ${room}, ${pattern} ${item['Start Time']} – ${item['End Time']}`}
+                                  onClick={() => openCourseCard(item)}
+                                />
                                 <div className="font-bold truncate">{item.Course}</div>
                                 <div className="truncate">
-                                  {renderInstructorButtons(item)}
+                                  <ScheduledInstructors item={item} onShowContactCard={onShowContactCard} />
                                 </div>
                                 <div className="text-[0.7rem] opacity-80">
                                   {item['Start Time']} – {item['End Time']}
@@ -537,7 +302,7 @@ const WeekView = ({
           room={selectedCourse.room}
           building={selectedCourse.building}
           onClose={closeCourseCard}
-          onShowContactCard={onShowContactCard}
+          onShowContactCard={(...args) => { closeCourseCard(); onShowContactCard(...args); }}
         />
       )}
     </div>

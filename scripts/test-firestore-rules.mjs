@@ -68,11 +68,22 @@ try {
   await assertSucceeds(
     updateDoc(doc(approved, "people", "student"), { jobs: [{ jobTitle: "Lab Tech" }] }),
   );
-  for (const collection of ["changeLog", "editHistory", "settings", "reservations", "schedules"]) {
+  for (const collection of ["changeLog", "editHistory", "settings", "schedules"]) {
     await assertSucceeds(setDoc(doc(approved, collection, "rules-check"), { ok: true }));
     await assertSucceeds(deleteDoc(doc(approved, collection, "rules-check")));
   }
   await assertSucceeds(setDoc(doc(owner, "settings", "owner-check"), { ok: true }));
+
+  await assertFails(setDoc(doc(approved,"reservations","new"),{status:"confirmed"}));
+  await assertFails(deleteDoc(doc(owner,"reservations","cancel")));
+  await assertSucceeds(getDocs(collection(approved,"reservations")));
+  await assertSucceeds(setDoc(doc(approved,"programs","one"),{name:"Demo"}));
+  await assertFails(deleteDoc(doc(approved,"programs","one")));
+
+  for(const collectionName of ["temperatureDeviceReadings","temperatureRoomSnapshots","temperatureRoomAggregates","temperatureImports"]) {
+    await assertSucceeds(setDoc(doc(approved,collectionName,"sample"),{ok:true}));
+    await assertFails(deleteDoc(doc(approved,collectionName,"sample")));
+  }
 
   // Everyone else is denied app data, and unknown collections stay closed.
   for (const uid of [null, "pending", "disabled", "no-status", "unknown"]) {

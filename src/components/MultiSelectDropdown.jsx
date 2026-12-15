@@ -7,6 +7,7 @@ const MultiSelectDropdown = ({
   selected,
   onChange,
   placeholder,
+  "aria-label": ariaLabel,
   displayMap,
   showSelectedLabels = false,
   maxDisplayCount = 2,
@@ -139,7 +140,7 @@ const MultiSelectDropdown = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={searchPlaceholder}
+            placeholder={searchPlaceholder} aria-label={searchPlaceholder}
             className="app-dropdown-search"
           />
         </div>
@@ -159,7 +160,7 @@ const MultiSelectDropdown = ({
           >
             <input
               type="checkbox"
-              checked={selected.includes(option)}
+              checked={selected.includes(option)} aria-label={getDisplayValue(option)}
               onChange={() => handleSelect(option)}
               className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
             />
@@ -183,6 +184,8 @@ const MultiSelectDropdown = ({
           if (disabled) return;
           setIsOpen(!isOpen);
         }}
+        aria-label={ariaLabel || (!selectedLabel ? placeholder : undefined)}
+        aria-expanded={isOpen}
         disabled={disabled}
         className={`app-dropdown-trigger ${disabled ? 'app-dropdown-trigger-disabled' : ''}`}
       >

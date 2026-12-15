@@ -40,9 +40,12 @@ import { parseTermDate } from "../../utils/termUtils";
 import { downloadCSVFile } from "../../utils/csvUtils";
 
 import SelectDropdown from "../SelectDropdown";
-import { onActivateKey } from "../../utils/keyboard";
+import { campusNow, dayCodeForDate, DAY_NAMES, isMeetingInScope } from "../../utils/scheduleMeetings";
+import { buildRoomWeek, meetingPattern, layoutRoomEvents, roomDayStats } from "./roomSchedule";
+import ScheduledInstructors from "./ScheduledInstructors";
 const RoomSchedules = ({ embedded = false }) => {
-  const { scheduleData = [], facultyData = [], allFacultyData = [] } = useData();
+  const { scheduleData: rows = [], facultyData = [], allFacultyData = [] } = useData();
+  const scheduleData = useMemo(() => rows.filter((row) => isMeetingInScope(row)), [rows]);
   const { loadPeople } = usePeople();
   const { startTutorial } = useTutorial();
   const { buildingConfigVersion } = useAppConfig();
@@ -53,14 +56,9 @@ const RoomSchedules = ({ embedded = false }) => {
     loadPeople();
   }, [loadPeople]);
 
-  const [selectedDate, setSelectedDate] = useState(() => new Date());
+  const [selectedDate, setSelectedDate] = useState(() => campusNow());
 
-  // Computed derived state from selectedDate
-  const roomScheduleDay = useMemo(() => {
-    const jsDay = selectedDate.getDay(); // 0 Sun ... 6 Sat
-    const mapping = { 1: "M", 2: "T", 3: "W", 4: "R", 5: "F" };
-    return mapping[jsDay] || null; // Return null for weekends if not mapped
-  }, [selectedDate]);
+  const roomScheduleDay = dayCodeForDate(selectedDate);
 
   const isDateInTerm = useMemo(() => {
     if (!selectedTermMeta?.startDate || !selectedTermMeta?.endDate) return true; // Assume valid if no dates set
@@ -75,46 +73,21 @@ const RoomSchedules = ({ embedded = false }) => {
     return current >= start && current <= end;
   }, [selectedDate, selectedTermMeta]);
   const [viewMode, setViewMode] = useState("timeline"); // 'timeline', 'list', or 'week'
-  const [selectedRoom, setSelectedRoom] = useState("");
+  const [roomFilter, setSelectedRoom] = useState("");
   const [selectedFacultyForCard, setSelectedFacultyForCard] = useState(null);
   const [selectedBuilding, setSelectedBuilding] = useState("");
   const [showOnlyInUse, setShowOnlyInUse] = useState(false);
   const [density, setDensity] = useState("comfortable"); // 'comfortable' | 'compact'
   const [sortBy, setSortBy] = useState("room"); // 'room' | 'sessions' | 'utilization'
   const [weekViewMode, setWeekViewMode] = useState("all"); // 'all', 'mwf', 'tr', 'mw', 'trf'
-  const [nowMinutes, setNowMinutes] = useState(() => {
-    const now = new Date();
-    return now.getHours() * 60 + now.getMinutes();
-  });
+  const [now, setNow] = useState(() => campusNow());
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const [selectedCourseForModal, setSelectedCourseForModal] = useState(null);
-  const isSelectedDateToday =
-    toLocalISODate(selectedDate) === toLocalISODate(new Date());
+  const isSelectedDateToday = toLocalISODate(selectedDate) === toLocalISODate(now);
   const facultyLookupData = allFacultyData.length > 0 ? allFacultyData : facultyData;
 
-  const dayNames = {
-    M: "Monday",
-    T: "Tuesday",
-    W: "Wednesday",
-    R: "Thursday",
-    F: "Friday",
-  };
-  const dayOrder = ["M", "T", "W", "R", "F"];
-
-  // getBuildingDisplay is imported from locationService
-
-  // Normalize a meeting pattern string to ordered unique chars (e.g., "WFM" -> "MWF")
-  const normalizePattern = (patternStr) => {
-    if (!patternStr) return "";
-    const order = ["M", "T", "W", "R", "F"];
-    const set = new Set((patternStr || "").split("").filter(Boolean));
-    return order.filter((d) => set.has(d)).join("");
-  };
-
   useEffect(() => {
-    const interval = setInterval(() => {
-      const now = new Date();
-      setNowMinutes(now.getHours() * 60 + now.getMinutes());
-    }, 60000);
+    const interval = setInterval(() => setNow(campusNow()), 60000);
     return () => clearInterval(interval);
   }, []);
 
@@ -156,122 +129,26 @@ const RoomSchedules = ({ embedded = false }) => {
     );
   }, [uniqueRooms, selectedBuilding]);
 
-  // Calculate daily room schedules
+  const selectedRoom = filteredRooms.includes(roomFilter) ? roomFilter : "";
+  const calendarMode = viewMode === "calendar";
+  const weeklyMode = calendarMode || viewMode === "week";
+  const patternFilter = viewMode === "week" ? weekViewMode : "all";
+  const scopedRooms = useMemo(() => selectedRoom ? [selectedRoom] : filteredRooms, [selectedRoom, filteredRooms]);
+  const { schedule: weeklyRoomSchedules, days: daysToShow } = useMemo(
+    () => buildRoomWeek(scheduleData, scopedRooms, patternFilter, showOnlyInUse && !calendarMode),
+    [scheduleData, scopedRooms, patternFilter, showOnlyInUse, calendarMode],
+  );
+
   const dailyRoomSchedules = useMemo(() => {
-    // If date is not in term, return empty (unless no dates defined for term)
-    if (!isDateInTerm) return {};
-
-    // If weekend or invalid day for scheduling
-    if (!roomScheduleDay) return {};
-
-    const schedules = {};
-    const roomsToShow = selectedRoom ? [selectedRoom] : filteredRooms;
-
-    roomsToShow.forEach((room) => {
-      schedules[room] = scheduleData
-        .filter(
-          (item) =>
-            splitMultiRoom(item.Room || "").includes(room) &&
-            item.Day === roomScheduleDay &&
-            item["Start Time"] &&
-            item["End Time"],
-        )
-        .reduce((acc, item) => {
-          // Deduplicate identical sessions (e.g., cross-listed courses)
-          const key = `${item.Course}-${item["Start Time"]}-${item["End Time"]}`;
-          if (
-            !acc.some(
-              (i) => `${i.Course}-${i["Start Time"]}-${i["End Time"]}` === key,
-            )
-          ) {
-            acc.push(item);
-          }
-          return acc;
-        }, [])
-        .sort(
-          (a, b) => parseTime(a["Start Time"]) - parseTime(b["Start Time"]),
-        );
-    });
-
-    return schedules;
-  }, [
-    scheduleData,
-    filteredRooms,
-    selectedRoom,
-    roomScheduleDay,
-    isDateInTerm,
-  ]);
-
-  // Calculate weekly room schedules for week view
-  const weeklyRoomSchedules = useMemo(() => {
-    const schedules = {};
-    const roomsToShow = selectedRoom ? [selectedRoom] : filteredRooms;
-
-    // Filter days based on week view mode
-    let daysToShow = dayOrder;
-    if (weekViewMode === "mwf") daysToShow = ["M", "W", "F"];
-    else if (weekViewMode === "tr") daysToShow = ["T", "R"];
-    else if (weekViewMode === "mw") daysToShow = ["M", "W"];
-    else if (weekViewMode === "trf") daysToShow = ["T", "R", "F"];
-
-    roomsToShow.forEach((room) => {
-      schedules[room] = {};
-      daysToShow.forEach((day) => {
-        schedules[room][day] = scheduleData
-          .filter((item) => {
-            const roomMatch = splitMultiRoom(item.Room || "").includes(room);
-            const dayMatch = item.Day === day;
-            const timeMatch = item["Start Time"] && item["End Time"];
-            return roomMatch && dayMatch && timeMatch;
-          })
-          .reduce((acc, item) => {
-            // Deduplicate identical sessions (e.g., cross-listed courses)
-            const key = `${item.Course}-${item["Start Time"]}-${item["End Time"]}`;
-            if (
-              !acc.some(
-                (i) =>
-                  `${i.Course}-${i["Start Time"]}-${i["End Time"]}` === key,
-              )
-            ) {
-              acc.push(item);
-            }
-            return acc;
-          }, [])
-          .sort(
-            (a, b) => parseTime(a["Start Time"]) - parseTime(b["Start Time"]),
-          );
-      });
-    });
-
-    return schedules;
-  }, [scheduleData, filteredRooms, selectedRoom, weekViewMode]);
-
-  // Get meeting pattern for a course
-  const getMeetingPattern = (courseCode, startTime, endTime) => {
-    const course = scheduleData.find(
-      (item) =>
-        item.Course === courseCode &&
-        item["Start Time"] === startTime &&
-        item["End Time"] === endTime,
-    );
-
-    if (course && course.meetingPatterns) {
-      return course.meetingPatterns.map((p) => p.day).join("");
-    }
-
-    // Fallback to Day field
-    return course?.Day || "";
-  };
+    if (!isDateInTerm || !roomScheduleDay) return {};
+    return Object.fromEntries(Object.entries(weeklyRoomSchedules).map(([room, days]) => [
+      room, (days[roomScheduleDay] || []).filter((row) => isMeetingInScope(row, selectedDate)),
+    ]));
+  }, [weeklyRoomSchedules, isDateInTerm, roomScheduleDay, selectedDate]);
 
   const openCourseCard = (item, roomOverride) => {
     if (!item) return;
-    const pattern =
-      item.__pattern ||
-      normalizePattern(
-        getMeetingPattern(item.Course, item["Start Time"], item["End Time"]) ||
-          item.Day ||
-          "",
-      );
+    const pattern = meetingPattern(item);
     const room =
       roomOverride ||
       item.__room ||
@@ -283,36 +160,18 @@ const RoomSchedules = ({ embedded = false }) => {
 
   const closeCourseCard = () => setSelectedCourseForModal(null);
 
-  // Calculate room utilization stats
-  const roomStats = useMemo(() => {
-    const stats = {};
+  const timelineByRoom = useMemo(() => Object.fromEntries(
+    Object.entries(dailyRoomSchedules).map(([room, rows]) => [room, layoutRoomEvents(rows)]),
+  ), [dailyRoomSchedules]);
 
-    Object.keys(dailyRoomSchedules).forEach((room) => {
-      const sessions = dailyRoomSchedules[room];
-      const totalHours = sessions.reduce((sum, session) => {
-        const start = parseTime(session["Start Time"]);
-        const end = parseTime(session["End Time"]);
-        return sum + (end - start) / 60;
-      }, 0);
-
-      stats[room] = {
-        sessions: sessions.length,
-        hours: totalHours,
-        utilization: (totalHours / 9) * 100, // 9 hours = 8AM to 5PM
-      };
-    });
-
-    if (Object.keys(dailyRoomSchedules).length === 0 && !isDateInTerm) {
-      return {};
-    }
-
-    return stats;
-  }, [dailyRoomSchedules, isDateInTerm]);
+  const roomStats = useMemo(() => Object.fromEntries(
+    Object.entries(timelineByRoom).map(([room, events]) => [room, roomDayStats(events)]),
+  ), [timelineByRoom]);
 
   // Compute final visible rooms considering toggles and sorting
   const visibleRooms = useMemo(() => {
     const baseRooms = Object.keys(dailyRoomSchedules);
-    let roomsToProcess = baseRooms.length > 0 ? baseRooms : filteredRooms;
+    let roomsToProcess = baseRooms;
 
     if (showOnlyInUse) {
       roomsToProcess = roomsToProcess.filter(
@@ -368,10 +227,10 @@ const RoomSchedules = ({ embedded = false }) => {
   }, [facultyLookupData]);
 
   const handleShowContactCard = (facultyIdOrName, fallbackName = "") => {
-    const faculty =
-      facultyById.get(facultyIdOrName) ||
-      facultyLookupData.find((f) => f.name === (fallbackName || facultyIdOrName));
+    const byName = facultyLookupData.filter((person) => person.name === (fallbackName || facultyIdOrName));
+    const faculty = facultyById.get(facultyIdOrName) || (byName.length === 1 && byName[0]);
     if (faculty) {
+      setSelectedCourseForModal(null);
       setSelectedFacultyForCard(faculty);
     }
   };
@@ -412,26 +271,21 @@ const RoomSchedules = ({ embedded = false }) => {
     Object.entries(weeklyRoomSchedules).forEach(([room, daySchedules]) => {
       Object.entries(daySchedules).forEach(([day, schedules]) => {
         schedules.forEach((schedule) => {
-          const meetingPattern = getMeetingPattern(
-            schedule.Course,
-            schedule["Start Time"],
-            schedule["End Time"],
-          );
           csvData.push([
             room,
-            dayNames[day],
+            DAY_NAMES[day],
             schedule.Course,
             schedule.Instructor,
             schedule["Start Time"],
             schedule["End Time"],
-            meetingPattern,
+            meetingPattern(schedule),
           ]);
         });
       });
     });
 
     downloadCSVFile(
-      `${roomPart}${buildingPart}-${weekViewMode}-${semester}-${toLocalISODate()}.csv`,
+      `${roomPart}${buildingPart}-${patternFilter}-${semester}-${toLocalISODate(now)}.csv`,
       csvData[0],
       csvData.slice(1),
     );
@@ -463,7 +317,7 @@ const RoomSchedules = ({ embedded = false }) => {
       { length: (dayEnd - dayStart) / 60 + 1 },
       (_, i) => dayStart + i * 60,
     );
-    const rowHeight = density === "compact" ? "52px" : "72px";
+    const rowHeight = density === "compact" ? 56 : 76;
     const showNow =
       isSelectedDateToday && nowMinutes >= dayStart && nowMinutes <= dayEnd;
 
@@ -496,7 +350,7 @@ const RoomSchedules = ({ embedded = false }) => {
             <div
               key={room}
               className="relative flex items-center border-t border-gray-200 hover:bg-gray-50"
-              style={{ height: rowHeight }}
+              style={{ height: rowHeight * Math.max(1, ...timelineByRoom[room].map((event) => event.lanes)) }}
             >
               <div className="w-40 flex-shrink-0 font-medium p-3 text-sm text-baylor-green border-r border-gray-200">
                 <div className="font-semibold">{room}</div>
@@ -536,12 +390,7 @@ const RoomSchedules = ({ embedded = false }) => {
                 )}
 
                 {/* Scheduled Items */}
-                {(dailyRoomSchedules[room] || []).map((item) => {
-                  const start = parseTime(item["Start Time"]);
-                  const end = parseTime(item["End Time"]);
-                  if (start === null || end === null || end <= start)
-                    return null;
-
+                {timelineByRoom[room].map(({ item, start, end, lane, lanes }) => {
                   const visibleStart = Math.max(start, dayStart);
                   const visibleEnd = Math.min(end, dayEnd);
                   if (visibleEnd <= visibleStart) return null;
@@ -552,40 +401,29 @@ const RoomSchedules = ({ embedded = false }) => {
                   const inSession =
                     isSelectedDateToday &&
                     nowMinutes >= start &&
-                    nowMinutes <= end;
+                    nowMinutes < end;
 
                   return (
                     <div
-                      key={`${item.Course}-${item["Start Time"]}-${item["End Time"]}-${room}`}
+                      key={item.id}
                       style={{
                         position: "absolute",
                         left: `${left}%`,
                         width: `${width}%`,
-                        top: density === "compact" ? "4px" : "6px",
-                        bottom: density === "compact" ? "4px" : "6px",
+                        top: `calc(${100 * lane / lanes}% + 4px)`,
+                        height: `calc(${100 / lanes}% - 8px)`,
                       }}
                       className={`px-2 py-1 overflow-hidden text-left text-white text-xs rounded-md shadow-sm transition-all cursor-pointer group ${inSession ? "bg-baylor-gold text-baylor-green ring-2 ring-baylor-gold/40" : "bg-baylor-green hover:bg-baylor-gold hover:text-baylor-green"}`}
                       title={`${item.Course} • ${item.Instructor || ''} • ${formatTimeRange(start, end)}`}
-                      onClick={() => openCourseCard(item, room)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={onActivateKey(() => openCourseCard(item, room))}
                     >
+                      <button type="button" className="absolute inset-0"
+                        aria-label={`View ${item.Course} in ${room}, ${formatTimeRange(start, end)}`}
+                        onClick={() => openCourseCard(item, room)}
+                      />
                       <div className="font-bold truncate">{item.Course}</div>
-                      <button
-                        className="truncate hover:underline w-full text-left"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleShowContactCard(
-                            item.instructorIds?.[0] ||
-                              item.instructorId ||
-                              item.Instructor,
-                            item.Instructor,
-                          );
-                        }}
-                      >
-                        {item.Instructor}
-                      </button>
+                      <div className="truncate">
+                        <ScheduledInstructors item={item} onShowContactCard={handleShowContactCard} />
+                      </div>
                       <div className="text-xs opacity-75">
                         {formatTimeRange(start, end)}
                       </div>
@@ -632,29 +470,15 @@ const RoomSchedules = ({ embedded = false }) => {
                     onClick={() => openCourseCard(session, room)}
                   >
                     <div className="flex-1">
-                      <div className="flex items-center space-x-4">
-                        <div className="font-semibold text-baylor-green">
-                          {session.Course}
-                        </div>
-                        <div className="text-sm text-gray-600">
-                          {session["Course Title"]}
-                        </div>
-                      </div>
-                      <div className="flex items-center space-x-4 mt-1">
-                        <button
-                          className="text-sm text-baylor-green hover:underline font-medium"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleShowContactCard(
-                              session.instructorIds?.[0] ||
-                                session.instructorId ||
-                                session.Instructor,
-                              session.Instructor,
-                            );
-                          }}
-                        >
-                          {session.Instructor}
-                        </button>
+                      <button type="button" className="flex flex-wrap gap-x-4 text-left" onClick={(event) => {
+                        event.stopPropagation();
+                        openCourseCard(session, room);
+                      }}>
+                        <span className="font-semibold text-baylor-green">{session.Course}</span>
+                        <span className="text-sm text-gray-600">{session["Course Title"]}</span>
+                      </button>
+                      <div className="mt-1 text-sm text-baylor-green">
+                        <ScheduledInstructors item={session} onShowContactCard={handleShowContactCard} />
                       </div>
                     </div>
                     <div className="text-right">
@@ -715,12 +539,10 @@ const RoomSchedules = ({ embedded = false }) => {
             <h1 className="text-2xl font-bold text-gray-900 mb-2">
               Room Schedules
             </h1>
-          <p className="text-gray-600">
-            View classroom usage and availability across the department
-          </p>
+
         </div>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             to="/facilities/spaces"
             className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
@@ -732,7 +554,7 @@ const RoomSchedules = ({ embedded = false }) => {
           <button
             onClick={() => {
               // Reset page to default state before starting tutorial
-              setSelectedDate(new Date());
+              setSelectedDate(campusNow());
               setViewMode("timeline");
               setSelectedRoom("");
               setSelectedBuilding("");
@@ -751,6 +573,10 @@ const RoomSchedules = ({ embedded = false }) => {
         </div>
       </div>
 
+      <p className="text-sm text-gray-600">
+        Class schedules only. Use Reservations to check bookings for a specific date.
+      </p>
+
       {/* Controls */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
         <div className="flex flex-col gap-4">
@@ -763,13 +589,14 @@ const RoomSchedules = ({ embedded = false }) => {
               selectedBuilding ||
               showOnlyInUse ||
               sortBy !== "room" ||
-              density !== "comfortable") && (
+              density !== "comfortable" || weekViewMode !== "all") && (
               <button
                 onClick={() => {
                   setSelectedRoom("");
                   setSelectedBuilding("");
                   setShowOnlyInUse(false);
                   setSortBy("room");
+                  setWeekViewMode("all");
                   setDensity("comfortable");
                 }}
                 className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900"
@@ -778,20 +605,19 @@ const RoomSchedules = ({ embedded = false }) => {
               </button>
             )}
           </div>
-          {/* Row 1: Date Picker */}
+          {!weeklyMode && (
           <div className="grid grid-cols-1 gap-4">
             {/* Date Selector */}
             <div className="flex-1">
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Select Date
               </label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <input
                   type="date"
                   value={toLocalISODate(selectedDate)}
-                  onChange={(e) =>
-                    setSelectedDate(new Date(e.target.value.replace(/-/g, "/")))
-                  }
+                  aria-label="Select date"
+                  onChange={(e) => setSelectedDate(parseTermDate(e.target.value) || campusNow())}
                   className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-baylor-green focus:border-baylor-green"
                   data-tutorial="day-selector"
                 />
@@ -816,6 +642,7 @@ const RoomSchedules = ({ embedded = false }) => {
             </div>
           </div>
 
+          )}
           {/* Row 2: Building, Room, View Mode */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
             {/* Building Filter */}
@@ -830,7 +657,12 @@ const RoomSchedules = ({ embedded = false }) => {
                 />
                 <SelectDropdown
                   value={selectedBuilding}
-                  onChange={(e) => setSelectedBuilding(e.target.value)}
+                  aria-label="Building"
+                  onChange={(e) => {
+                    const building = e.target.value;
+                    setSelectedBuilding(building);
+                    if (building && getBuildingDisplay(roomFilter) !== building) setSelectedRoom("");
+                  }}
                   className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-baylor-green focus:border-baylor-green bg-white"
                 >
                   <option value="">All buildings</option>
@@ -854,6 +686,7 @@ const RoomSchedules = ({ embedded = false }) => {
                   size={16}
                 />
                 <SelectDropdown
+                  aria-label="Room"
                   value={selectedRoom}
                   onChange={(e) => setSelectedRoom(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-baylor-green focus:border-baylor-green bg-white"
@@ -878,6 +711,7 @@ const RoomSchedules = ({ embedded = false }) => {
                 data-tutorial="view-mode-toggle"
               >
                 <button
+                  aria-pressed={viewMode === "timeline"}
                   onClick={() => setViewMode("timeline")}
                   className={`px-2 py-2 text-sm font-medium rounded-md transition-colors flex items-center justify-center ${
                     viewMode === "timeline"
@@ -889,6 +723,7 @@ const RoomSchedules = ({ embedded = false }) => {
                   Timeline
                 </button>
                 <button
+                  aria-pressed={viewMode === "list"}
                   onClick={() => setViewMode("list")}
                   className={`px-2 py-2 text-sm font-medium rounded-md transition-colors flex items-center justify-center ${
                     viewMode === "list"
@@ -900,6 +735,7 @@ const RoomSchedules = ({ embedded = false }) => {
                   List
                 </button>
                 <button
+                  aria-pressed={viewMode === "week"}
                   onClick={() => setViewMode("week")}
                   className={`px-2 py-2 text-sm font-medium rounded-md transition-colors flex items-center justify-center ${
                     viewMode === "week"
@@ -911,6 +747,7 @@ const RoomSchedules = ({ embedded = false }) => {
                   Week
                 </button>
                 <button
+                  aria-pressed={viewMode === "calendar"}
                   onClick={() => setViewMode("calendar")}
                   className={`px-2 py-2 text-sm font-medium rounded-md transition-colors flex items-center justify-center ${
                     viewMode === "calendar"
@@ -929,7 +766,7 @@ const RoomSchedules = ({ embedded = false }) => {
               (wraps instead of squeezing, so controls never overlap) */}
           <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
             {/* Only In Use Toggle */}
-            <div
+            {!calendarMode && <div
               className="flex min-h-11 items-center gap-3"
               data-tutorial="only-in-use-toggle"
             >
@@ -950,7 +787,7 @@ const RoomSchedules = ({ embedded = false }) => {
                   className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${showOnlyInUse ? "translate-x-5" : "translate-x-1"}`}
                 />
               </button>
-            </div>
+            </div>}
 
             {/* Density Toggle */}
             <div
@@ -962,12 +799,14 @@ const RoomSchedules = ({ embedded = false }) => {
               </span>
               <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-lg">
                 <button
+                  aria-pressed={density === "comfortable"}
                   onClick={() => setDensity("comfortable")}
                   className={`px-3 py-1.5 text-sm rounded-md ${density === "comfortable" ? "bg-baylor-green text-white shadow" : "text-gray-600 hover:bg-gray-200"}`}
                 >
                   Comfortable
                 </button>
                 <button
+                  aria-pressed={density === "compact"}
                   onClick={() => setDensity("compact")}
                   className={`px-3 py-1.5 text-sm rounded-md ${density === "compact" ? "bg-baylor-green text-white shadow" : "text-gray-600 hover:bg-gray-200"}`}
                 >
@@ -977,11 +816,12 @@ const RoomSchedules = ({ embedded = false }) => {
             </div>
 
             {/* Sort */}
-            <div className="w-64 max-w-full" data-tutorial="sort-by">
+            {!weeklyMode && <div className="w-64 max-w-full" data-tutorial="sort-by">
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Sort By
               </label>
               <SelectDropdown
+                aria-label="Sort rooms"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
                 leadingIcon={<ArrowUpDown className="h-4 w-4 text-gray-400" />}
@@ -990,7 +830,7 @@ const RoomSchedules = ({ embedded = false }) => {
                 <option value="sessions">Sessions (High → Low)</option>
                 <option value="utilization">Utilization (High → Low)</option>
               </SelectDropdown>
-            </div>
+            </div>}
 
             {/* Week View Mode (only show when in week view) */}
             {viewMode === "week" && (
@@ -999,6 +839,7 @@ const RoomSchedules = ({ embedded = false }) => {
                   Week Pattern
                 </label>
                 <SelectDropdown
+                  aria-label="Week pattern"
                   value={weekViewMode}
                   onChange={(e) => setWeekViewMode(e.target.value)}
                   leadingIcon={<Calendar className="h-4 w-4 text-gray-400" />}
@@ -1016,7 +857,7 @@ const RoomSchedules = ({ embedded = false }) => {
       </div>
 
       {/* Summary Stats (hide in week view) */}
-      {viewMode !== "week" && (
+      {!weeklyMode && (
         <div
           className="grid grid-cols-1 md:grid-cols-4 gap-4"
           data-tutorial="stats-cards"
@@ -1061,7 +902,7 @@ const RoomSchedules = ({ embedded = false }) => {
 
       {/* Schedule Display */}
       <div data-tutorial="schedule-display">
-        {viewMode !== "week" && (
+        {!weeklyMode && (
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-serif font-semibold text-baylor-green">
               {selectedDate.toLocaleDateString("en-US", {
@@ -1076,25 +917,25 @@ const RoomSchedules = ({ embedded = false }) => {
 
         {viewMode === "calendar" ? (
           <RoomCalendarView
-            scheduleData={scheduleData}
             selectedRoom={selectedRoom}
-            selectedBuilding={selectedBuilding}
+            roomSchedule={weeklyRoomSchedules[selectedRoom] || {}}
+            now={now}
+            days={daysToShow}
             density={density}
             onShowContactCard={handleShowContactCard}
             onExport={handleExportWeekView}
             onPrint={handlePrintWeekView}
           />
-        ) : visibleRooms.length > 0 ? (
+        ) : (weeklyMode ? Object.keys(weeklyRoomSchedules).length : visibleRooms.length) > 0 ? (
           viewMode === "timeline" ? (
             <TimelineView />
           ) : viewMode === "list" ? (
             <ListView />
           ) : viewMode === "week" ? (
             <WeekView
-              scheduleData={scheduleData}
-              filteredRooms={filteredRooms}
-              selectedRoom={selectedRoom}
-              selectedBuilding={selectedBuilding}
+              weeklyRoomSchedules={weeklyRoomSchedules}
+              daysToShow={daysToShow}
+              now={now}
               weekViewMode={weekViewMode}
               density={density}
               onShowContactCard={handleShowContactCard}
@@ -1133,7 +974,7 @@ const RoomSchedules = ({ embedded = false }) => {
           room={selectedCourseForModal.room}
           building={selectedCourseForModal.building}
           onClose={closeCourseCard}
-          onShowContactCard={(name) => handleShowContactCard(name)}
+          onShowContactCard={handleShowContactCard}
         />
       )}
     </div>

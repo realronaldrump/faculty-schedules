@@ -127,17 +127,19 @@ export const buildSignRoster = (days) => {
     }));
 };
 
-// ---- Saved settings (per browser) ----
+// Sign notes belong to the signed-in user. Old unscoped notes have no reliable owner.
 
 const SIGN_SETTINGS_STORAGE_KEY = "studentScheduleSignSettings";
 export const MAX_NOTE_LENGTH = 160;
 
-export const getSavedSignSettings = () => {
+const settingsKey = (uid) => uid ? `${SIGN_SETTINGS_STORAGE_KEY}:${uid}` : SIGN_SETTINGS_STORAGE_KEY;
+
+export const getSavedSignSettings = (uid) => {
   let saved = {};
   try {
-    saved = JSON.parse(
-      window.localStorage.getItem(SIGN_SETTINGS_STORAGE_KEY) || "{}",
-    );
+    const scoped = window.localStorage.getItem(settingsKey(uid));
+    saved = JSON.parse(scoped || window.localStorage.getItem(SIGN_SETTINGS_STORAGE_KEY) || "{}");
+    if (!uid || !scoped) saved = { ...saved, note: "" };
   } catch {
     saved = {};
   }
@@ -156,11 +158,11 @@ export const getSavedSignSettings = () => {
   };
 };
 
-export const saveSignSettings = ({ layout, paper, orientation, note }) => {
+export const saveSignSettings = ({ layout, paper, orientation, note }, uid) => {
   try {
     window.localStorage.setItem(
-      SIGN_SETTINGS_STORAGE_KEY,
-      JSON.stringify({ layout, paper, orientation, note }),
+      settingsKey(uid),
+      JSON.stringify({ layout, paper, orientation, note: uid ? note : "" }),
     );
   } catch (error) {
     console.error("Failed to save sign settings", error);

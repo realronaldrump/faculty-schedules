@@ -254,6 +254,11 @@ describe("buildAdminExportPackage", () => {
       "spring-job",
     ]);
     expect(rows.map((row) => row.assignmentId)).not.toContain("root-projection");
+    expect(rows[1]).toMatchObject({ weeklyHours: 1.5, hourlyRate: "", weeklyPay: "" });
+    expect(result.summaryRows).toContainEqual({
+      metric: "Scope Notice",
+      value: expect.stringMatching(/some student pay rates are unknown/i),
+    });
     expect(rows[0]).toMatchObject({
       term: "Fall 2026",
       termCode: "202640",

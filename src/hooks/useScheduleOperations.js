@@ -8,14 +8,7 @@
 import { useCallback, useMemo } from "react";
 import { db } from "../firebase";
 import { trackFailure } from "../utils/activityTracking";
-import {
-  doc,
-  updateDoc,
-  deleteDoc,
-  setDoc,
-  collection,
-  deleteField,
-} from "firebase/firestore";
+import { doc, runTransaction, deleteDoc, setDoc, collection, deleteField } from "firebase/firestore";
 import { parseCourseCode } from "../utils/courseUtils";
 import { buildPeopleIndex } from "../utils/peopleUtils";
 import { getInstructorDisplayName, UNASSIGNED } from "../utils/dataAdapter";
@@ -33,16 +26,17 @@ import {
 import { getMaxEnrollment } from "../utils/enrollmentUtils";
 import { standardizeSchedule } from "../utils/hygieneCore";
 import { deriveScheduleIdentity } from "../utils/importIdentityUtils";
+import { scheduleChanges } from "../utils/scheduleEdits";
 import { assignMeetingPatternSpaces } from "../utils/meetingPatternUtils";
 
+const ordered = (_, value) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+    : value;
+const equal = (a, b) => JSON.stringify(a, ordered) === JSON.stringify(b, ordered);
+
 const useScheduleOperations = () => {
-  const {
-    rawScheduleData,
-    rawPeople,
-    allPeople,
-    peopleIndex,
-    spacesByKey,
-  } = useData();
+  const { rawScheduleData, rawPeople, allPeople, peopleIndex, spacesByKey } = useData();
   const { refreshSchedules, selectedSemester } = useSchedules();
 
   const { showNotification } = useUI();
@@ -51,61 +45,20 @@ const useScheduleOperations = () => {
     () => peopleIndex || buildPeopleIndex(allPeople || rawPeople),
     [peopleIndex, allPeople, rawPeople],
   );
-  const peopleMap = useMemo(
-    () => resolvedPeopleIndex.peopleMap || new Map(),
-    [resolvedPeopleIndex],
-  );
+  const peopleMap = useMemo(() => resolvedPeopleIndex.peopleMap || new Map(), [resolvedPeopleIndex]);
 
   // Handle schedule update/create
   const handleDataUpdate = useCallback(
     async (updatedRow) => {
-      console.log("💾 Updating schedule data:", updatedRow);
-
       try {
         const isNewCourse = updatedRow.id && updatedRow.id.startsWith("new_");
-        const isGroupedCourse =
-          updatedRow.id && updatedRow.id.startsWith("grouped::");
-        let scheduleRef;
-        let originalSchedule = null;
-        let originalSchedules = [];
-
-        if (isNewCourse) {
-          console.log("🆕 Creating new course entry");
-          scheduleRef = doc(collection(db, "schedules"));
-        } else if (isGroupedCourse) {
-          console.log("🔄 Updating grouped course entry");
-          const idParts = updatedRow.id.split("::");
-          const originalIds = idParts.slice(2);
-
-          originalSchedules = rawScheduleData.filter((s) =>
-            originalIds.includes(s.id),
-          );
-          if (originalSchedules.length === 0) {
-            console.error("❌ No original schedules found for grouped update");
-            showNotification(
-              "error",
-              "Update Failed",
-              "Original schedules not found for grouped course.",
-            );
-            return;
-          }
-          console.log(
-            `📋 Found ${originalSchedules.length} original schedules for grouped course`,
-          );
-        } else {
-          const effectiveId = updatedRow._originalId || updatedRow.id;
-          originalSchedule = rawScheduleData.find((s) => s.id === effectiveId);
-          if (!originalSchedule) {
-            console.error("❌ Original schedule not found for update");
-            showNotification(
-              "error",
-              "Update Failed",
-              "Original schedule not found.",
-            );
-            return;
-          }
-          scheduleRef = doc(db, "schedules", effectiveId);
-        }
+        const effectiveId = updatedRow._originalId || updatedRow.id;
+        const originalSchedule = !isNewCourse && rawScheduleData.find((s) => s.id === effectiveId);
+        if (!isNewCourse && !originalSchedule)
+          throw new Error("Section not found. Reload the schedule.");
+        const scheduleRef = isNewCourse
+          ? doc(collection(db, "schedules"))
+          : doc(db, "schedules", effectiveId);
 
         // Resolve instructor reference by ID (strict matching)
         let instructorId = null;
@@ -119,30 +72,17 @@ const useScheduleOperations = () => {
           }
         }
         // Fallback to exact name match
-        if (
-          !instructorId &&
-          updatedRow.Instructor &&
-          updatedRow.Instructor !== "Staff"
-        ) {
-          const instructor = rawPeople.find(
-            (person) => person.name === updatedRow.Instructor,
-          );
+        if (!instructorId && updatedRow.Instructor && updatedRow.Instructor !== "Staff") {
+          const instructor = rawPeople.find((person) => person.name === updatedRow.Instructor);
           if (instructor) {
             instructorId = instructor.id;
           } else {
-            console.warn(
-              "⚠️ Instructor not found in people collection:",
-              updatedRow.Instructor,
-            );
+            console.warn("⚠️ Instructor not found in people collection:", updatedRow.Instructor);
           }
         }
 
-        const referenceSchedule = isGroupedCourse
-          ? originalSchedules[0]
-          : originalSchedule;
-        const instructorRecord = instructorId
-          ? rawPeople.find((p) => p.id === instructorId)
-          : null;
+        const referenceSchedule = originalSchedule;
+        const instructorRecord = instructorId ? rawPeople.find((p) => p.id === instructorId) : null;
         const fallbackInstructorName = (
           updatedRow.Instructor ||
           referenceSchedule?.instructorName ||
@@ -152,98 +92,23 @@ const useScheduleOperations = () => {
           ? getInstructorDisplayName(instructorRecord)
           : fallbackInstructorName || UNASSIGNED;
 
-        const baseInstructorIds = Array.isArray(
-          referenceSchedule?.instructorIds,
-        )
-          ? referenceSchedule.instructorIds
-          : referenceSchedule?.instructorId
-            ? [referenceSchedule.instructorId]
-            : [];
-        const baseAssignments = Array.isArray(
-          referenceSchedule?.instructorAssignments,
-        )
-          ? referenceSchedule.instructorAssignments
-          : [];
-        const isTeamTaught =
-          baseAssignments.length > 1 || baseInstructorIds.length > 1;
-        const assignmentMap = new Map();
-
-        if (isTeamTaught) {
-          baseAssignments.forEach((assignment) => {
-            const resolvedId =
-              assignment?.personId ||
-              assignment?.instructorId ||
-              assignment?.id;
-            if (!resolvedId) return;
-            assignmentMap.set(resolvedId, {
-              ...assignment,
-              personId: resolvedId,
-            });
-          });
-          if (assignmentMap.size === 0 && baseInstructorIds.length > 0) {
-            baseInstructorIds.forEach((id, index) => {
-              assignmentMap.set(id, {
-                personId: id,
-                isPrimary: index === 0,
-                percentage: 100,
-              });
-            });
-          }
-        }
-
-        if (instructorId) {
-          if (!isTeamTaught) assignmentMap.clear();
-          const existing = assignmentMap.get(instructorId);
-          assignmentMap.set(instructorId, {
-            personId: instructorId,
-            isPrimary: true,
-            percentage: existing?.percentage ?? 100,
-            ...existing,
-          });
-        }
-
-        const instructorAssignments = Array.from(assignmentMap.values());
-        if (
-          instructorAssignments.length > 0 &&
-          !instructorAssignments.some((assignment) => assignment.isPrimary)
-        ) {
-          instructorAssignments[0].isPrimary = true;
-        }
-        const primaryAssignment =
-          instructorAssignments.find((assignment) => assignment.isPrimary) ||
-          instructorAssignments[0] ||
-          null;
-        const primaryInstructorId =
-          primaryAssignment?.personId || instructorId || null;
-        const instructorIds = Array.from(
-          new Set([
-            ...baseInstructorIds,
-            ...(primaryInstructorId ? [primaryInstructorId] : []),
-            ...instructorAssignments.map((assignment) => assignment.personId),
-          ]),
-        ).filter(Boolean);
+        const primaryInstructorId = instructorId;
+        const instructorIds = instructorId ? [instructorId] : [];
+        const instructorAssignments = instructorIds.map((personId) => ({
+          personId,
+          percentage: 100,
+          isPrimary: true,
+        }));
 
         // Create meeting patterns
         const meetingPatterns = [];
         const isOnlineFlag =
-          updatedRow.isOnline === true ||
-          String(updatedRow.isOnline).toLowerCase() === "true";
-        const onlineMode =
-          updatedRow.onlineMode || referenceSchedule?.onlineMode || null;
+          updatedRow.isOnline === true || String(updatedRow.isOnline).toLowerCase() === "true";
+        const onlineMode = updatedRow.onlineMode || referenceSchedule?.onlineMode || null;
 
-        if (
-          updatedRow.Day &&
-          updatedRow["Start Time"] &&
-          updatedRow["End Time"]
-        ) {
-          const dayCodes =
-            typeof updatedRow.Day === "string"
-              ? updatedRow.Day.match(/[MTWRF]/g)
-              : [];
-          (dayCodes && dayCodes.length > 0
-            ? dayCodes
-            : [updatedRow.Day]
-          ).forEach((code) => {
+        if (updatedRow.Day && updatedRow["Start Time"] && updatedRow["End Time"]) {
+          const dayCodes = typeof updatedRow.Day === "string" ? updatedRow.Day.match(/[MTWRFSU]/g) : [];
+          (dayCodes && dayCodes.length > 0 ? dayCodes : [updatedRow.Day]).forEach((code) => {
             if (!code) return;
             meetingPatterns.push({
               day: code,
@@ -254,42 +119,27 @@ const useScheduleOperations = () => {
         }
 
         // Parse course code
-        const courseCode =
-          updatedRow.Course || referenceSchedule?.courseCode || "";
+        const courseCode = updatedRow.Course || referenceSchedule?.courseCode || "";
         const parsedCourse = parseCourseCode(courseCode);
-        const parsedProgram = parsedCourse.error
-          ? ""
-          : parsedCourse.program || "";
+        const parsedProgram = parsedCourse.error ? "" : parsedCourse.program || "";
         const subjectCodeRaw =
-          parsedProgram ||
-          referenceSchedule?.subjectCode ||
-          referenceSchedule?.program ||
-          "";
-        const subjectCode = subjectCodeRaw
-          ? subjectCodeRaw.toString().toUpperCase()
-          : "";
+          parsedProgram || referenceSchedule?.subjectCode || referenceSchedule?.program || "";
+        const subjectCode = subjectCodeRaw ? subjectCodeRaw.toString().toUpperCase() : "";
         const catalogNumber =
           parsedCourse.catalogNumber ||
           referenceSchedule?.catalogNumber ||
           courseCode.replace(/^[A-Z]{2,4}\s?/, "").toUpperCase();
         const derivedCredits = parsedCourse.error ? null : parsedCourse.credits;
-        const computedCredits =
-          derivedCredits ?? referenceSchedule?.credits ?? 0;
+        const computedCredits = derivedCredits ?? referenceSchedule?.credits ?? 0;
         const normalizedTerm = normalizeTermLabel(
-          updatedRow.Term ||
-            referenceSchedule?.term ||
-            originalSchedules[0]?.term ||
-            selectedSemester ||
-            "",
+          updatedRow.Term || referenceSchedule?.term || selectedSemester || "",
         );
         const resolvedTermCode = termCodeFromLabel(
           updatedRow.termCode || referenceSchedule?.termCode || normalizedTerm,
         );
 
         const scheduleTypeValue =
-          updatedRow["Schedule Type"] ||
-          referenceSchedule?.scheduleType ||
-          "Class Instruction";
+          updatedRow["Schedule Type"] || referenceSchedule?.scheduleType || "Class Instruction";
         const roomInput = Array.isArray(updatedRow.Rooms)
           ? updatedRow.Rooms
           : updatedRow.Room ||
@@ -304,32 +154,24 @@ const useScheduleOperations = () => {
           return upper === "NO ROOM NEEDED" || upper.includes("ONLINE");
         });
         const treatAsNoRoom =
-          isOnlineFlag ||
-          hasRoomlessLabel ||
-          /independent/i.test(String(scheduleTypeValue));
+          isOnlineFlag || hasRoomlessLabel || /independent/i.test(String(scheduleTypeValue));
         const filteredRoomNames = treatAsNoRoom
           ? []
           : locationNames.filter((name) => {
               const upper = name.toUpperCase();
               return upper !== "NO ROOM NEEDED" && !upper.includes("ONLINE");
             });
-        const existingDisplayNames = Array.isArray(
-          referenceSchedule?.spaceDisplayNames,
-        )
+        const existingDisplayNames = Array.isArray(referenceSchedule?.spaceDisplayNames)
           ? referenceSchedule.spaceDisplayNames
           : [];
         const normalizedExisting = existingDisplayNames
           .map((name) => String(name || "").toLowerCase())
           .sort();
-        const normalizedNext = filteredRoomNames
-          .map((name) => String(name || "").toLowerCase())
-          .sort();
+        const normalizedNext = filteredRoomNames.map((name) => String(name || "").toLowerCase()).sort();
         const roomsMatch =
           normalizedExisting.length > 0 &&
           normalizedExisting.length === normalizedNext.length &&
-          normalizedExisting.every(
-            (value, idx) => value === normalizedNext[idx],
-          );
+          normalizedExisting.every((value, idx) => value === normalizedNext[idx]);
 
         // Compute spaceIds and spaceDisplayNames from room names using locationService
         let spaceIds = [];
@@ -337,9 +179,7 @@ const useScheduleOperations = () => {
         if (!treatAsNoRoom && filteredRoomNames.length > 0) {
           const roomString = filteredRoomNames.join("; ");
           const parsedRooms = parseMultiRoom(roomString);
-          const parsedList = Array.isArray(parsedRooms?.rooms)
-            ? parsedRooms.rooms
-            : [];
+          const parsedList = Array.isArray(parsedRooms?.rooms) ? parsedRooms.rooms : [];
           parsedList.forEach((parsed) => {
             const parsedSpaceKey =
               normalizeSingleSpaceKey(parsed.spaceKey || "") ||
@@ -359,11 +199,7 @@ const useScheduleOperations = () => {
               spaceIds.push(canonicalSpaceKey);
             }
 
-            const canonicalDisplayName = (
-              existingRoom?.displayName ||
-              parsed.displayName ||
-              ""
-            ).trim();
+            const canonicalDisplayName = (existingRoom?.displayName || parsed.displayName || "").trim();
             if (canonicalDisplayName) {
               spaceDisplayNames.push(canonicalDisplayName);
             }
@@ -383,8 +219,7 @@ const useScheduleOperations = () => {
 
         const updateData = {
           courseCode: courseCode,
-          courseTitle:
-            updatedRow["Course Title"] || referenceSchedule?.courseTitle || "",
+          courseTitle: updatedRow["Course Title"] || referenceSchedule?.courseTitle || "",
           program: subjectCode || parsedProgram,
           subjectCode,
           subject: subjectCode,
@@ -392,8 +227,7 @@ const useScheduleOperations = () => {
           courseLevel: parsedCourse.level,
           section: updatedRow.Section || referenceSchedule?.section || "",
           crn: updatedRow.CRN || referenceSchedule?.crn || "",
-          term:
-            normalizedTerm || updatedRow.Term || referenceSchedule?.term || "",
+          term: normalizedTerm || updatedRow.Term || referenceSchedule?.term || "",
           termCode: resolvedTermCode || "",
           credits: computedCredits,
           maxEnrollment: resolvedMaxEnrollment ?? null,
@@ -421,18 +255,14 @@ const useScheduleOperations = () => {
                 })
               : roomsMatch
                 ? referenceSchedule?.meetingPatterns || []
-                : assignMeetingPatternSpaces(
-                    referenceSchedule?.meetingPatterns || [],
-                    {
-                      spaceIds,
-                      spaceDisplayNames,
-                      force: true,
-                    },
-                  ),
+                : assignMeetingPatternSpaces(referenceSchedule?.meetingPatterns || [], {
+                    spaceIds,
+                    spaceDisplayNames,
+                    force: true,
+                  }),
           isOnline: isOnlineFlag,
           onlineMode: isOnlineFlag
-            ? onlineMode ||
-              (meetingPatterns.length > 0 ? "synchronous" : "asynchronous")
+            ? onlineMode || (meetingPatterns.length > 0 ? "synchronous" : "asynchronous")
             : null,
           updatedAt: new Date().toISOString(),
           ...(isNewCourse && { createdAt: new Date().toISOString() }),
@@ -467,23 +297,14 @@ const useScheduleOperations = () => {
           };
         };
 
-        const updatePayload = {
-          ...standardizedData,
-          instructorName: deleteField(),
-        };
-
         // Validation
         const validationErrors = [];
-        if (!standardizedData.courseCode)
-          validationErrors.push("Course code is required");
-        if (!standardizedData.term)
-          validationErrors.push("Semester is required");
-        if (!standardizedData.section)
-          validationErrors.push("Section is required");
+        if (!standardizedData.courseCode) validationErrors.push("Course code is required");
+        if (!standardizedData.term) validationErrors.push("Semester is required");
+        if (!standardizedData.section) validationErrors.push("Section is required");
 
         const requiresMeeting =
-          !isOnlineFlag ||
-          (isOnlineFlag && (onlineMode || "").toLowerCase() === "synchronous");
+          !isOnlineFlag || (isOnlineFlag && (onlineMode || "").toLowerCase() === "synchronous");
         const hasExistingOrNewMeetings =
           meetingPatterns.length > 0 ||
           (Array.isArray(referenceSchedule?.meetingPatterns) &&
@@ -493,11 +314,7 @@ const useScheduleOperations = () => {
         }
 
         if (validationErrors.length > 0) {
-          showNotification(
-            "error",
-            "Validation Failed",
-            validationErrors.join("\n"),
-          );
+          showNotification("error", "Validation Failed", validationErrors.join("\n"));
           return;
         }
 
@@ -507,8 +324,7 @@ const useScheduleOperations = () => {
             ...standardizedData,
             createdAt: new Date().toISOString(),
           });
-          const { instructorName: _omitInstructorName, ...writeData } =
-            withIdentity;
+          const { instructorName: _omitInstructorName, ...writeData } = withIdentity;
           await setDoc(scheduleRef, writeData);
           await logCreate(
             `Schedule - ${standardizedData.courseCode} ${standardizedData.section} (${instructorDisplayName})`,
@@ -517,86 +333,51 @@ const useScheduleOperations = () => {
             standardizedData,
             "useScheduleOperations - handleDataUpdate",
           );
-        } else if (isGroupedCourse) {
-          console.log("🔄 Updating grouped course schedules...");
-          const dayCodes =
-            typeof updatedRow.Day === "string"
-              ? updatedRow.Day.match(/[MTWRF]/g)
-              : [];
-
-          for (
-            let i = 0;
-            i < originalSchedules.length && i < dayCodes.length;
-            i++
-          ) {
-            const originalId = originalSchedules[i].id;
-            const dayCode = dayCodes[i];
-            const daySpecificUpdateData = {
-              ...standardizedData,
-              meetingPatterns: [
-                {
-                  day: dayCode,
-                  startTime: updatedRow["Start Time"],
-                  endTime: updatedRow["End Time"],
-                },
-              ],
-            };
-            const scheduleDocRef = doc(db, "schedules", originalId);
-            await updateDoc(scheduleDocRef, {
-              ...daySpecificUpdateData,
-              instructorName: deleteField(),
-            });
-            console.log(`✅ Updated schedule ${originalId} for day ${dayCode}`);
-          }
-
-          if (dayCodes.length > originalSchedules.length) {
-            for (let i = originalSchedules.length; i < dayCodes.length; i++) {
-              const dayCode = dayCodes[i];
-              const newScheduleData = applyScheduleIdentity({
-                ...standardizedData,
-                meetingPatterns: [
-                  {
-                    day: dayCode,
-                    startTime: updatedRow["Start Time"],
-                    endTime: updatedRow["End Time"],
-                  },
-                ],
-                createdAt: new Date().toISOString(),
-              });
-              const newScheduleRef = doc(collection(db, "schedules"));
-              const { instructorName: _omitInstructorName, ...writeData } =
-                newScheduleData;
-              await setDoc(newScheduleRef, writeData);
-              console.log(`✅ Created new schedule for day ${dayCode}`);
-            }
-          }
-
-          if (dayCodes.length < originalSchedules.length) {
-            for (let i = dayCodes.length; i < originalSchedules.length; i++) {
-              const scheduleToDelete = originalSchedules[i];
-              const scheduleDocRef = doc(db, "schedules", scheduleToDelete.id);
-              await deleteDoc(scheduleDocRef);
-              console.log(`🗑️ Deleted extra schedule ${scheduleToDelete.id}`);
-            }
-          }
-
-          await logUpdate(
-            `Schedule Group - ${standardizedData.courseCode} ${standardizedData.section} (${originalSchedules.length} schedules)`,
-            "schedules",
-            "multiple",
-            standardizedData,
-            originalSchedules,
-            "useScheduleOperations - handleDataUpdate",
-          );
         } else {
-          await updateDoc(scheduleRef, updatePayload);
+          const before = updatedRow._before;
+          if (!before) throw new Error("Reopen this section and try again.");
+          const result = await runTransaction(db, async (tx) => {
+            const current = (await tx.get(scheduleRef)).data();
+            if (
+              !current ||
+              !equal(current.updatedAt, before.updatedAt) ||
+              !equal(current.meetingPatterns || [], originalSchedule.meetingPatterns || [])
+            )
+              throw new Error("Someone else edited this section. Reload before saving.");
+            const patch = scheduleChanges(current, before, updatedRow, standardizedData);
+            if (!Object.keys(patch).length) return null;
+            if (
+              Object.keys(patch).some((key) =>
+                ["courseCode", "section", "term", "crn", "meetingPatterns"].includes(key),
+              )
+            ) {
+              const keyed = applyScheduleIdentity({ ...current, ...patch });
+              for (const key of ["identityKey", "identityKeys", "identitySource"])
+                patch[key] = keyed[key];
+            }
+            const previous = Object.fromEntries(
+              Object.keys(patch)
+                .filter((key) => key in current)
+                .map((key) => [key, current[key]]),
+            );
+            const changes = { ...patch, updatedAt: new Date().toISOString() };
+            tx.update(scheduleRef, {
+              ...changes,
+              ...(patch.instructorIds
+                ? { instructorName: deleteField(), instructorNames: deleteField() }
+                : {}),
+            });
+            return { changes, previous };
+          });
+          if (!result) return true;
           await logUpdate(
             `Schedule - ${standardizedData.courseCode} ${standardizedData.section} (${instructorDisplayName})`,
             "schedules",
-            updatedRow._originalId || updatedRow.id,
-            standardizedData,
-            originalSchedule,
-            "useScheduleOperations - handleDataUpdate",
+            scheduleRef.id,
+            result.changes,
+            result.previous,
+            "Course Management",
+            { scheduleEdit: true },
           );
         }
 
@@ -609,12 +390,6 @@ const useScheduleOperations = () => {
             "Schedule Created",
             `Course ${standardizedData.courseCode} ${standardizedData.section} has been created successfully.`,
           );
-        } else if (isGroupedCourse) {
-          showNotification(
-            "success",
-            "Grouped Schedule Updated",
-            `Course ${standardizedData.courseCode} ${standardizedData.section} (${originalSchedules.length} schedule entries) has been updated successfully.`,
-          );
         } else {
           showNotification(
             "success",
@@ -622,14 +397,11 @@ const useScheduleOperations = () => {
             `Course ${standardizedData.courseCode} ${standardizedData.section} has been updated successfully.`,
           );
         }
+        return true;
       } catch (error) {
         console.error("❌ Error updating schedule:", error);
         trackFailure("schedule_save", error);
-        showNotification(
-          "error",
-          "Update Failed",
-          `Failed to update schedule: ${error.message}`,
-        );
+        showNotification("error", "Update Failed", `Failed to update schedule: ${error.message}`);
       }
     },
     [
@@ -644,15 +416,53 @@ const useScheduleOperations = () => {
     ],
   );
 
+  // Revert only a version we wrote, and only if the changed fields are still intact.
+  const handleRevertChange = useCallback(
+    async (change) => {
+      try {
+        if (
+          !change?.metadata?.scheduleEdit ||
+          change.action !== "UPDATE" ||
+          !change.documentId ||
+          !change.changes?.updatedAt
+        )
+          throw new Error("This entry cannot be reverted.");
+        const ref = doc(db, "schedules", change.documentId);
+        await runTransaction(db, async (tx) => {
+          const latest = (await tx.get(ref)).data();
+          if (!latest || !Object.entries(change.changes).every(([k, v]) => equal(latest[k], v)))
+            throw new Error("This section changed again. Its newer edits were kept.");
+          const patch = Object.fromEntries(
+            Object.keys(change.changes).map((k) => [
+              k,
+              Object.hasOwn(change.originalData || {}, k) ? change.originalData[k] : deleteField(),
+            ]),
+          );
+          tx.update(ref, { ...patch, updatedAt: new Date().toISOString() });
+        });
+        await logUpdate(
+          change.entity,
+          "schedules",
+          change.documentId,
+          change.originalData,
+          change.changes,
+          "Course Management",
+          { isRevert: true },
+        );
+        await refreshSchedules();
+        showNotification("success", "Edit reverted", change.entity);
+      } catch (error) {
+        showNotification("error", "Couldn’t revert", error.message);
+      }
+    },
+    [refreshSchedules, showNotification],
+  );
+
   // Handle schedule delete
   const handleScheduleDelete = useCallback(
     async (scheduleId) => {
-      console.log("🗑️ Deleting schedule:", scheduleId);
-
       try {
-        const scheduleToDelete = rawScheduleData.find(
-          (s) => s.id === scheduleId,
-        );
+        const scheduleToDelete = rawScheduleData.find((s) => s.id === scheduleId);
         if (!scheduleToDelete) {
           showNotification("error", "Delete Failed", "Schedule not found.");
           return;
@@ -676,23 +486,16 @@ const useScheduleOperations = () => {
         );
       } catch (error) {
         console.error("❌ Error deleting schedule:", error);
-        showNotification(
-          "error",
-          "Delete Failed",
-          "Failed to delete schedule. Please try again.",
-        );
+        showNotification("error", "Delete Failed", "Failed to delete schedule. Please try again.");
       }
     },
-    [
-      rawScheduleData,
-      refreshSchedules,
-      showNotification,
-    ],
+    [rawScheduleData, refreshSchedules, showNotification],
   );
 
   return {
     handleDataUpdate,
     handleScheduleDelete,
+    handleRevertChange,
   };
 };
 

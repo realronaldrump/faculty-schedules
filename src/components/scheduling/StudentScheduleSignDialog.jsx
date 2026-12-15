@@ -172,8 +172,10 @@ const StudentScheduleSignDialog = ({
   filterOptions,
   pageFilters,
   semesterLabel,
+  includeInactive,
+  uid,
 }) => {
-  const [settings, setSettings] = useState(getSavedSignSettings);
+  const [settings, setSettings] = useState(() => getSavedSignSettings(uid));
   const [filters, setFilters] = useState(pageFilters);
   // null follows the filters; a string is what the user typed.
   const [customTitle, setCustomTitle] = useState(null);
@@ -195,8 +197,10 @@ const StudentScheduleSignDialog = ({
     [scheduledStudents, filters],
   );
   const title = customTitle ?? defaultSignTitle(filters);
-  const subtitle =
-    customSubtitle ?? defaultSignSubtitle({ semesterLabel, ...filters });
+  const subtitle = customSubtitle ?? defaultSignSubtitle({ semesterLabel, ...filters });
+  const printedSubtitle = includeInactive
+    ? [subtitle, "Includes assignments outside the semester"].filter(Boolean).join(" · ")
+    : subtitle;
   const setFilter = (key) => (values) =>
     setFilters((previous) => ({ ...previous, [key]: values }));
   const hasFilters = FILTER_KEYS.some((key) => filters[key].length > 0);
@@ -204,7 +208,7 @@ const StudentScheduleSignDialog = ({
   const updateSettings = (patch) =>
     setSettings((previous) => {
       const next = { ...previous, ...patch };
-      saveSignSettings(next);
+      saveSignSettings(next, uid);
       return next;
     });
 
@@ -287,6 +291,11 @@ const StudentScheduleSignDialog = ({
               Starts with the filters on the page. Changes here only affect
               the sign.
             </p>
+            {includeInactive && (
+              <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+                This sign also includes inactive and out-of-semester shifts. Turn off “Include assignments outside semester” on Schedules to exclude them.
+              </p>
+            )}
             <FilterSelect
               label="Buildings"
               options={filterOptions.buildings}
@@ -415,7 +424,7 @@ const StudentScheduleSignDialog = ({
             ref={sheetRef}
             settings={settings}
             title={title}
-            subtitle={subtitle}
+            subtitle={printedSubtitle}
             days={days}
             jobColors={jobColors}
             onFit={setFit}

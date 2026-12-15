@@ -1,13 +1,42 @@
 import { normalizeTermLabel, termCodeFromLabel } from "./termUtils";
 import { toScheduleMinutes } from "./studentScheduleUtils";
 
-export const parseHourlyRate = (value) => {
-  if (value === null || value === undefined) return 0;
-  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-  const cleaned = String(value).replace(/[^0-9.-]/g, "");
-  const parsed = parseFloat(cleaned);
-  return Number.isFinite(parsed) ? parsed : 0;
+export const parseOptionalHourlyRate = (value) => {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value !== "string") return null;
+  const amount = value.trim().replace(/^\$\s*/, "").replace(/\s*\/(hr|hour)$/i, "");
+  if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/.test(amount)) return null;
+  const rate = Number(amount.replaceAll(",", ""));
+  return Number.isFinite(rate) ? rate : null;
 };
+
+export function summarizePayroll(assignments) {
+  let totalHours = 0;
+  let pricedHours = 0;
+  let knownPay = 0;
+  let unpricedCount = 0;
+  const students = new Set();
+  for (const assignment of assignments) {
+    const { student, weeklyHours, weeklyPay } = assignment;
+    students.add(student?.id || student?.email || student?.name);
+    totalHours += weeklyHours;
+    if (weeklyPay == null) {
+      unpricedCount++;
+    } else {
+      pricedHours += weeklyHours;
+      knownPay += weeklyPay;
+    }
+  }
+  return {
+    totalHours,
+    totalPay: unpricedCount && unpricedCount === assignments.length ? null : knownPay,
+    avgRate: pricedHours > 0 ? knownPay / pricedHours : null,
+    unpricedCount,
+    unpricedHours: totalHours - pricedHours,
+    studentCount: students.size,
+    assignmentCount: assignments.length,
+  };
+}
 
 const calculateEntryMinutes = (entry) => {
   if (!entry || !entry.start || !entry.end) return 0;
@@ -54,9 +83,9 @@ export const getStudentAssignments = (student) => {
             ? [job.buildings]
             : [];
 
-    const hourlyRateNumber = parseHourlyRate(job.hourlyRate);
+    const hourlyRateNumber = parseOptionalHourlyRate(job.hourlyRate);
     const weeklyHours = calculateWeeklyHoursFromSchedule(schedule);
-    const weeklyPay = hourlyRateNumber * weeklyHours;
+    const weeklyPay = hourlyRateNumber == null ? null : hourlyRateNumber * weeklyHours;
 
     return {
       ...job,
@@ -66,9 +95,9 @@ export const getStudentAssignments = (student) => {
       schedule,
       buildings: jobBuildings,
       hourlyRateNumber,
-      hourlyRateDisplay: hourlyRateNumber
+      hourlyRateDisplay: hourlyRateNumber != null
         ? `$${hourlyRateNumber.toFixed(2)}`
-        : job.hourlyRate || "",
+        : "",
       weeklyHours,
       weeklyPay,
     };

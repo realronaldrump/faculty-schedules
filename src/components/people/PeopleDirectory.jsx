@@ -105,9 +105,6 @@ const PeopleDirectory = ({ embedded = false, initialTab = "faculty" }) => {
               People Directory
             </h1>
           )}
-          <p className="text-gray-600">
-            Browse and manage faculty, staff, adjuncts, and student workers
-          </p>
         </div>
         <button
           onClick={() => {
@@ -157,7 +154,7 @@ const PeopleDirectory = ({ embedded = false, initialTab = "faculty" }) => {
                     >
                       {tab.label}
                     </h3>
-                    <p className="mt-1 text-xs text-gray-500">
+                    <p className="mt-1 text-xs text-gray-600">
                       {tab.description}
                     </p>
                   </div>

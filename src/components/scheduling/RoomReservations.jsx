@@ -9,11 +9,13 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { localCampusTime } from "../../utils/campusTime.js";
 import { useData } from "../../contexts/DataContext";
-import { useSchedules } from "../../contexts/ScheduleContext";
+import ConfirmDialog from "../shared/ConfirmDialog";
+import { operation } from "../../utils/operationsClient";
 import { useUI } from "../../contexts/UIContext";
 import { useAuth } from "../../contexts/AuthContext";
-import { parseTermDate } from "../../utils/termUtils";
+
 import { formatMinutesToTime, formatMinutesToLabel, formatTimeRange } from "../../utils/timeUtils";
 import { buildSingleEventICS, downloadICS, sanitizeForFile } from "../../utils/icsUtils";
 import { trackAction, trackFailure } from "../../utils/activityTracking";
@@ -40,19 +42,10 @@ const timeStrToMinutes = (value) => {
   return h * 60 + m;
 };
 
-const toDateInputValue = (dateLike) => {
-  if (!dateLike) return "";
-  const d = dateLike instanceof Date ? dateLike : parseTermDate(dateLike);
-  if (!d || Number.isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-
-const todayStr = () => toDateInputValue(new Date());
+const todayStr = () => localCampusTime().date;
 
 const RoomReservations = () => {
-  const { scheduleData = [], spacesList = [], selectedSemester } = useData();
-  const { selectedTermMeta } = useSchedules();
+  const { spacesList = [] } = useData();
   const { showNotification } = useUI();
   const { user, userProfile } = useAuth();
 
@@ -72,10 +65,54 @@ const RoomReservations = () => {
   });
   const [saving, setSaving] = useState(false);
 
+  const [now, setNow] = useState(() => localCampusTime());
   useEffect(() => {
-    const unsubscribe = subscribeReservations(setReservations);
-    return () => unsubscribe?.();
+    const timer = setInterval(() => setNow(localCampusTime()), 30000);
+    return () => clearInterval(timer);
   }, []);
+  const [canceling, setCanceling] = useState(null);
+  const [check, setCheck] = useState(null);
+  const [retry, setRetry] = useState(0);
+  const [reservationStatus, setReservationStatus] = useState("loading");
+  const selection = form.spaceKey + "|" + form.date;
+  useEffect(
+    () =>
+      subscribeReservations(
+        (rows) => {
+          setReservations(rows);
+          setReservationStatus("ready");
+        },
+        () => setReservationStatus("error"),
+      ),
+    [retry],
+  );
+
+  useEffect(() => {
+    if (!form.spaceKey || !form.date) {
+      setCheck(null);
+      return;
+    }
+    let ignore = false;
+    setCheck(null);
+    const timer = setTimeout(() => {
+      operation("availability", { spaceKey: form.spaceKey, date: form.date })
+        .then((result) => {
+          if (!ignore) setCheck({ ...result, selection });
+        })
+        .catch((err) => {
+          if (!ignore) setCheck({ selection, error: err.message });
+        });
+    }, 100);
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [form.spaceKey, form.date, retry]);
+  const current = check?.selection === selection ? check : null;
+  const ready = reservationStatus === "ready" && current?.state === "checked";
+  const availabilityError =
+    reservationStatus === "error" ? "Couldn’t load reservations." : current?.error;
+  const scheduleForTerm = current?.classes || [];
 
   // Department-bookable rooms = active physical spaces explicitly enabled by Facilities.
   const bookableRooms = useMemo(() => {
@@ -98,18 +135,11 @@ const RoomReservations = () => {
     [bookableRooms, form.spaceKey],
   );
 
-  const termStart = toDateInputValue(selectedTermMeta?.startDate);
-  const termEnd = toDateInputValue(selectedTermMeta?.endDate);
-
-  const scheduleForTerm = useMemo(
-    () => scheduleData.filter((row) => !selectedSemester || row.Term === selectedSemester),
-    [scheduleData, selectedSemester],
-  );
-
   const startMinutes = timeStrToMinutes(form.start);
   const endMinutes = timeStrToMinutes(form.end);
-  const validTimes =
-    startMinutes != null && endMinutes != null && endMinutes > startMinutes;
+  const past =
+    form.date && (form.date < now.date || (form.date === now.date && startMinutes < now.minutes));
+  const validTimes = startMinutes != null && endMinutes != null && endMinutes > startMinutes;
 
   const roomLabel = selectedSpace?.displayName || "";
 
@@ -122,27 +152,21 @@ const RoomReservations = () => {
       dateStr: form.date,
       startMinutes: TIMELINE_START,
       endMinutes: TIMELINE_END,
-      termStart,
-      termEnd,
-    }).map((row) => ({
-      kind: "class",
-      label: `${row.Course || "Class"}${row.Section ? ` · ${row.Section}` : ""}`,
-      sub: row.Instructor || "",
-      start: timeStrToMinutesFromDisplay(row["Start Time"]),
-      end: timeStrToMinutesFromDisplay(row["End Time"]),
-    }))
+    })
+      .map((row) => ({
+        kind: "class",
+        label: `${row.Course || "Class"}${row.Section ? ` · ${row.Section}` : ""}`,
+        sub: row.Instructor || "",
+        start: timeStrToMinutesFromDisplay(row["Start Time"]),
+        end: timeStrToMinutesFromDisplay(row["End Time"]),
+      }))
       .filter((b) => b.start != null && b.end != null);
-  }, [roomLabel, form.date, scheduleForTerm, termStart, termEnd]);
+  }, [roomLabel, form.date, scheduleForTerm]);
 
   const dayReservationBlocks = useMemo(() => {
     if (!form.spaceKey || !form.date) return [];
     return reservations
-      .filter(
-        (r) =>
-          r.spaceKey === form.spaceKey &&
-          r.date === form.date &&
-          r.status !== "cancelled",
-      )
+      .filter((r) => r.spaceKey === form.spaceKey && r.date === form.date && r.status !== "cancelled")
       .map((r) => ({
         kind: "reservation",
         label: r.title || "Reservation",
@@ -167,8 +191,6 @@ const RoomReservations = () => {
       dateStr: form.date,
       startMinutes,
       endMinutes,
-      termStart,
-      termEnd,
     });
   }, [
     roomLabel,
@@ -179,14 +201,10 @@ const RoomReservations = () => {
     reservations,
     startMinutes,
     endMinutes,
-    termStart,
-    termEnd,
   ]);
 
   const restricted = useMemo(() => {
-    const type = (selectedSpace?.spaceType || selectedSpace?.type || "")
-      .toString()
-      .toLowerCase();
+    const type = (selectedSpace?.spaceType || selectedSpace?.type || "").toString().toLowerCase();
     return type.includes("lab") || type.includes("studio");
   }, [selectedSpace]);
 
@@ -196,6 +214,8 @@ const RoomReservations = () => {
     validTimes &&
     form.title.trim() &&
     conflict &&
+    ready &&
+    !past &&
     !conflict.hasConflict &&
     !saving;
 
@@ -234,11 +254,12 @@ const RoomReservations = () => {
       setForm((prev) => ({ ...prev, title: "", purpose: "", headcount: "" }));
     } catch (error) {
       console.error("Failed to create reservation", error);
+      setRetry((n) => n + 1);
       trackFailure("reservation_save", error);
       showNotification?.(
         "error",
         "Booking failed",
-        "Could not save the reservation. Please try again.",
+        error.message || "Check availability and try again.",
       );
     } finally {
       setSaving(false);
@@ -272,32 +293,39 @@ const RoomReservations = () => {
       endMinutes: reservation.endMinutes,
       uid: `reservation-${reservation.id}`,
     });
-    downloadICS(
-      `${sanitizeForFile(reservation.roomDisplay)}-${reservation.date}`,
-      ics,
-    );
+    downloadICS(`${sanitizeForFile(reservation.roomDisplay)}-${reservation.date}`, ics);
   };
 
   const upcoming = useMemo(() => {
-    const today = todayStr();
+    const today = now.date;
     return reservations
       .filter((r) => r.status !== "cancelled" && r.date >= today)
       .sort((a, b) =>
-        a.date === b.date
-          ? (a.startMinutes || 0) - (b.startMinutes || 0)
-          : a.date.localeCompare(b.date),
+        a.date === b.date ? (a.startMinutes || 0) - (b.startMinutes || 0) : a.date.localeCompare(b.date),
       );
-  }, [reservations]);
+  }, [reservations, now.date]);
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        isOpen={Boolean(canceling)}
+        title="Cancel reservation?"
+        message={canceling && canceling.title + " · " + canceling.roomDisplay + " · " + canceling.date}
+        variant="danger"
+        confirmText="Cancel reservation"
+        cancelText="Keep reservation"
+        onCancel={() => setCanceling(null)}
+        onConfirm={() => {
+          void handleCancel(canceling);
+          setCanceling(null);
+        }}
+      />
       <div>
         <h2 className="text-xl font-serif font-semibold text-baylor-green flex items-center gap-2">
           <CalendarPlus className="w-5 h-5" /> Room reservations
         </h2>
         <p className="text-sm text-gray-600 mt-1">
-          Reserve department rooms in the gaps around the official class schedule.
-          Conflicts with classes and other reservations are checked automatically.
+          {current?.semester ? current.semester + " · " : ""}Central time
         </p>
       </div>
 
@@ -325,9 +353,7 @@ const RoomReservations = () => {
                 ))}
               </SelectDropdown>
               {bookableRooms.length === 0 && (
-                <p className="mt-1 text-xs text-gray-500">
-                  No rooms are enabled for reservations.
-                </p>
+                <p className="mt-1 text-xs text-gray-500">No rooms are enabled for reservations.</p>
               )}
               {restricted && (
                 <p className="mt-1 text-xs text-amber-700 flex items-center gap-1">
@@ -341,6 +367,8 @@ const RoomReservations = () => {
               <input
                 data-tutorial="reservation-date"
                 type="date"
+                min={todayStr()}
+                aria-label="Date"
                 value={form.date}
                 onChange={(e) => setField("date", e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-baylor-green focus:outline-none focus:ring-1 focus:ring-baylor-green"
@@ -351,6 +379,7 @@ const RoomReservations = () => {
                 <label className="block text-sm font-medium text-gray-700 mb-1">Start</label>
                 <input
                   type="time"
+                  aria-label="Start"
                   value={form.start}
                   onChange={(e) => setField("start", e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-baylor-green focus:outline-none focus:ring-1 focus:ring-baylor-green"
@@ -360,6 +389,7 @@ const RoomReservations = () => {
                 <label className="block text-sm font-medium text-gray-700 mb-1">End</label>
                 <input
                   type="time"
+                  aria-label="End"
                   value={form.end}
                   onChange={(e) => setField("end", e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-baylor-green focus:outline-none focus:ring-1 focus:ring-baylor-green"
@@ -367,12 +397,11 @@ const RoomReservations = () => {
               </div>
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Event title
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Event title</label>
               <input
                 data-tutorial="reservation-title"
                 type="text"
+                aria-label="Event title"
                 value={form.title}
                 onChange={(e) => setField("title", e.target.value)}
                 placeholder="e.g., CFS Retreat, faculty search lunch"
@@ -380,11 +409,10 @@ const RoomReservations = () => {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Requested by
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Requested by</label>
               <input
                 type="text"
+                aria-label="Requested by"
                 value={form.requesterName}
                 onChange={(e) => setField("requesterName", e.target.value)}
                 placeholder="Name"
@@ -392,11 +420,10 @@ const RoomReservations = () => {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Headcount
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Headcount</label>
               <input
                 type="number"
+                aria-label="Headcount"
                 min="0"
                 value={form.headcount}
                 onChange={(e) => setField("headcount", e.target.value)}
@@ -405,11 +432,10 @@ const RoomReservations = () => {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Notes
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
               <input
                 type="text"
+                aria-label="Notes"
                 value={form.purpose}
                 onChange={(e) => setField("purpose", e.target.value)}
                 placeholder="Optional details"
@@ -419,7 +445,24 @@ const RoomReservations = () => {
           </div>
 
           {/* Conflict / capacity feedback */}
-          {selectedSpace && validTimes && conflict && (
+          {availabilityError && (
+            <p role="alert" className="text-amber-900">
+              {availabilityError}{" "}
+              <button
+                className="underline"
+                onClick={() => {
+                  setCheck(null);
+                  setReservationStatus("loading");
+                  setRetry((n) => n + 1);
+                }}
+              >
+                Retry
+              </button>
+            </p>
+          )}
+          {selectedSpace && !ready && !availabilityError && <p role="status">Checking availability…</p>}
+          {past && !availabilityError && <p className="text-sm text-red-800">Choose a future time.</p>}
+          {!past && ready && selectedSpace && validTimes && conflict && (
             <ConflictBanner
               conflict={conflict}
               capacity={selectedSpace.capacity}
@@ -449,19 +492,24 @@ const RoomReservations = () => {
         >
           <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2 mb-3">
             <Clock className="w-4 h-4 text-baylor-green" />
-            {selectedSpace ? selectedSpace.displayName : "Select a room"} ·{" "}
-            {form.date || "—"}
+            {selectedSpace ? selectedSpace.displayName : "Select a room"} · {form.date || "—"}
           </h3>
           {!selectedSpace ? (
             <p className="text-sm text-gray-500">
               Choose a room and date to see what's already scheduled.
             </p>
+          ) : !ready ? (
+            <p className="text-sm text-gray-600">Availability unconfirmed</p>
           ) : (
             <DayTimeline
               blocks={occupancyBlocks}
               proposed={
                 validTimes
-                  ? { start: startMinutes, end: endMinutes, ok: conflict && !conflict.hasConflict }
+                  ? {
+                      start: startMinutes,
+                      end: endMinutes,
+                      ok: !past && conflict && !conflict.hasConflict,
+                    }
                   : null
               }
             />
@@ -470,10 +518,7 @@ const RoomReservations = () => {
       </div>
 
       {/* Upcoming reservations */}
-      <div
-        className="bg-white border border-gray-200 rounded-xl p-5"
-        data-tutorial="reservation-list"
-      >
+      <div className="bg-white border border-gray-200 rounded-xl p-5" data-tutorial="reservation-list">
         <h3 className="text-base font-semibold text-gray-900 mb-3">
           Upcoming reservations ({upcoming.length})
         </h3>
@@ -524,7 +569,7 @@ const RoomReservations = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleCancel(r)}
+                        onClick={() => setCanceling(r)}
                         className="ml-2 inline-flex items-center gap-1 rounded-full border border-red-200 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -557,16 +602,13 @@ function timeStrToMinutesFromDisplay(value) {
 }
 
 const ConflictBanner = ({ conflict, capacity, headcount }) => {
-  const overCapacity =
-    capacity && headcount && Number(headcount) > Number(capacity);
+  const overCapacity = capacity && headcount && Number(headcount) > Number(capacity);
   if (conflict.hasConflict) {
     const items = [
       ...conflict.classConflicts.map(
         (c) => `${c.Course || "Class"} (${c["Start Time"]} – ${c["End Time"]})`,
       ),
-      ...conflict.reservationConflicts.map(
-        (r) => `${r.title} (${r.startTime} – ${r.endTime})`,
-      ),
+      ...conflict.reservationConflicts.map((r) => `${r.title} (${r.startTime} – ${r.endTime})`),
     ];
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -586,15 +628,8 @@ const ConflictBanner = ({ conflict, capacity, headcount }) => {
     <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex items-center gap-2">
       <CheckCircle2 className="w-4 h-4" />
       Room is free at this time.
-      {conflict.outOfTerm && (
-        <span className="text-emerald-700">
-          (No classes meet this date in the selected term.)
-        </span>
-      )}
       {overCapacity && (
-        <span className="ml-1 text-amber-700">
-          Note: headcount exceeds room capacity ({capacity}).
-        </span>
+        <span className="ml-1 text-amber-700">Note: headcount exceeds room capacity ({capacity}).</span>
       )}
     </div>
   );
@@ -602,8 +637,7 @@ const ConflictBanner = ({ conflict, capacity, headcount }) => {
 
 const blockStyle = (start, end) => {
   const top = ((Math.max(start, TIMELINE_START) - TIMELINE_START) / TIMELINE_SPAN) * 100;
-  const height =
-    ((Math.min(end, TIMELINE_END) - Math.max(start, TIMELINE_START)) / TIMELINE_SPAN) * 100;
+  const height = ((Math.min(end, TIMELINE_END) - Math.max(start, TIMELINE_START)) / TIMELINE_SPAN) * 100;
   return { top: `${top}%`, height: `${Math.max(height, 2)}%` };
 };
 
@@ -638,9 +672,7 @@ const DayTimeline = ({ blocks, proposed }) => {
             title={`${b.label} ${formatTimeRange(b.start, b.end)}`}
           >
             <div className="font-medium truncate">{b.label}</div>
-            <div className="truncate opacity-80">
-              {formatTimeRange(b.start, b.end)}
-            </div>
+            <div className="truncate opacity-80">{formatTimeRange(b.start, b.end)}</div>
           </div>
         ))}
         {proposed && (

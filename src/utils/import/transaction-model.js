@@ -1,5 +1,5 @@
 // Import transaction model for tracking changes
-const TRACKED_IMPORT_COLLECTIONS = ['schedules', 'people', 'rooms', 'courses', 'terms'];
+export const TRACKED_IMPORT_COLLECTIONS = ['schedules', 'people', 'rooms', 'courses', 'terms'];
 
 const CHANGE_BUCKETS = ['added', 'modified', 'deleted'];
 
@@ -141,23 +141,48 @@ export class ImportTransaction {
     this.lastModified = new Date().toISOString();
   }
 
+  // Keep the final cross-list value in the same rollback record as the
+  // importing edit. A linked peer may have no other change in this import.
+  recordCrossListUpdates(updates) {
+    const applied = new Map(this.getAllChanges()
+      .filter((item) => item.collection === 'schedules' && item.applied && !item.noop)
+      .map((item) => [item.documentId, item]));
+    for (const { id, before, after, updatedAt } of updates) {
+      let change = applied.get(id);
+      if (!change) {
+        this.addChange('schedules', 'modify', {}, { id, linkGroupId: before });
+        change = this.changes.schedules.modified.at(-1);
+        change.documentId = id;
+        change.applied = true;
+      }
+      change.newData.updatedAt = updatedAt;
+      if (after) change.newData.linkGroupId = after;
+      else {
+        delete change.newData.linkGroupId;
+        change.removedFields = ['linkGroupId'];
+      }
+    }
+  }
+
   updateStats() {
     this.changes = ensureChangeBuckets(this.changes);
+    const count = (entries) => this.status === 'preview' ? entries.length :
+      entries.filter((change) => change.applied && !change.noop).length;
     const totalChanges = TRACKED_IMPORT_COLLECTIONS.reduce((total, collection) => {
-      const buckets = this.changes[collection] || createChangeBuckets();
-      return total + buckets.added.length + buckets.modified.length + buckets.deleted.length;
+      const buckets = this.changes[collection];
+      return total + count(buckets.added) + count(buckets.modified) + count(buckets.deleted);
     }, 0);
 
     this.stats = {
       totalChanges,
-      schedulesAdded: this.changes.schedules.added.length,
-      peopleAdded: this.changes.people.added.length,
-      roomsAdded: this.changes.rooms.added.length,
-      coursesAdded: this.changes.courses.added.length,
-      coursesModified: this.changes.courses.modified.length,
-      termsAdded: this.changes.terms.added.length,
-      termsModified: this.changes.terms.modified.length,
-      peopleModified: this.changes.people.modified.length
+      schedulesAdded: count(this.changes.schedules.added),
+      peopleAdded: count(this.changes.people.added),
+      roomsAdded: count(this.changes.rooms.added),
+      coursesAdded: count(this.changes.courses.added),
+      coursesModified: count(this.changes.courses.modified),
+      termsAdded: count(this.changes.terms.added),
+      termsModified: count(this.changes.terms.modified),
+      peopleModified: count(this.changes.people.modified),
     };
     this.lastModified = new Date().toISOString();
   }
@@ -221,6 +246,9 @@ export class ImportTransaction {
       previewSummary: this.previewSummary,
       entityResolutionReport: this.entityResolutionReport,
       entityCleanupReport: this.entityCleanupReport,
+      rollbackVerification: this.rollbackVerification,
+      integrityFinalizeReport: this.integrityFinalizeReport,
+      exclusionSummary: this.exclusionSummary,
       originalData: this.originalData,
       importMetadata: this.importMetadata,
       rowLineage: this.rowLineage,

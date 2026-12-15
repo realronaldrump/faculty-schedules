@@ -5,6 +5,7 @@
  * for adjunct faculty paperwork and Microsoft Forms.
  */
 
+import { indexTeachingAssignments } from "./teachingAssignments";
 import { getMaxEnrollment } from "./enrollmentUtils";
 
 // Static costing defaults for PAF forms
@@ -141,69 +142,6 @@ export const buildIgnitePersonNumberUpdate = (
   return updateData;
 };
 
-const normalizeNameKey = (value) =>
-  value === undefined || value === null
-    ? ""
-    : String(value).trim().toLowerCase().replace(/\s+/g, " ");
-
-const getPersonNameKeys = (person = {}) => {
-  const keys = new Set();
-  const firstName = person.firstName || "";
-  const lastName = person.lastName || "";
-  [
-    person.name,
-    `${firstName} ${lastName}`,
-    `${lastName}, ${firstName}`,
-  ].forEach((value) => {
-    const key = normalizeNameKey(value);
-    if (key) keys.add(key);
-  });
-  return keys;
-};
-
-const splitInstructorNameText = (value) => {
-  if (!value || typeof value !== "string") return [];
-  return value
-    .split(/\s*(?:;|\n|\s+\/\s+|\s+and\s+|\s+&\s+)\s*/i)
-    .map((name) => name.trim())
-    .filter((name) => name && name.toLowerCase() !== "unassigned");
-};
-
-const getScheduleInstructorNames = (schedule = {}) => {
-  const names = new Set();
-  const addName = (value) => {
-    splitInstructorNameText(value).forEach((name) => names.add(name));
-  };
-
-  if (Array.isArray(schedule.instructorNames)) {
-    schedule.instructorNames.forEach(addName);
-  }
-  addName(schedule.instructorName);
-  addName(schedule.Instructor);
-  return Array.from(names);
-};
-
-const getScheduleInstructorIds = (schedule = {}) => {
-  const ids = new Set();
-  const addId = (value) => {
-    if (value) ids.add(String(value));
-  };
-
-  if (Array.isArray(schedule.instructorIds)) {
-    schedule.instructorIds.forEach(addId);
-  }
-  addId(schedule.instructorId);
-  addId(schedule.InstructorId);
-
-  if (Array.isArray(schedule.instructorAssignments)) {
-    schedule.instructorAssignments.forEach((assignment) => {
-      addId(assignment?.personId || assignment?.instructorId || assignment?.id);
-    });
-  }
-
-  return Array.from(ids);
-};
-
 const getScheduleSectionIdentity = (schedule = {}) => {
   if (schedule._originalId || schedule.id) return schedule._originalId || schedule.id;
   return [
@@ -217,50 +155,11 @@ const getScheduleSectionIdentity = (schedule = {}) => {
     .join("|");
 };
 
-export const buildPAFCoursesByInstructorId = (
-  scheduleData = [],
-  people = [],
-) => {
-  const coursesByInstructorId = new Map();
-  if (!Array.isArray(scheduleData)) return coursesByInstructorId;
-
-  const personIdByName = new Map();
-  (Array.isArray(people) ? people : []).forEach((person) => {
-    if (!person?.id) return;
-    getPersonNameKeys(person).forEach((nameKey) => {
-      if (!personIdByName.has(nameKey)) {
-        personIdByName.set(nameKey, person.id);
-      } else if (personIdByName.get(nameKey) !== person.id) {
-        personIdByName.set(nameKey, null);
-      }
-    });
+export const buildPAFCoursesByInstructorId = (scheduleData, people, options = {}) =>
+  indexTeachingAssignments(scheduleData, people, {
+    ...options,
+    sectionKey: getScheduleSectionIdentity,
   });
-
-  const seenSections = new Set();
-  scheduleData.forEach((schedule) => {
-    if (!schedule) return;
-    const sectionIdentity = getScheduleSectionIdentity(schedule);
-    if (sectionIdentity) {
-      if (seenSections.has(sectionIdentity)) return;
-      seenSections.add(sectionIdentity);
-    }
-
-    const instructorIds = new Set(getScheduleInstructorIds(schedule));
-    getScheduleInstructorNames(schedule).forEach((name) => {
-      const personId = personIdByName.get(normalizeNameKey(name));
-      if (personId) instructorIds.add(personId);
-    });
-
-    instructorIds.forEach((instructorId) => {
-      if (!coursesByInstructorId.has(instructorId)) {
-        coursesByInstructorId.set(instructorId, []);
-      }
-      coursesByInstructorId.get(instructorId).push(schedule);
-    });
-  });
-
-  return coursesByInstructorId;
-};
 
 /**
  * Copy text to clipboard with fallback for older browsers

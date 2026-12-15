@@ -34,7 +34,7 @@ const getBaylorId = (person) =>
   (person?.baylorId || person?.externalIds?.baylorId || "").toString().trim();
 
 const PAFWorkflow = ({ embedded = false }) => {
-  const { people: directoryData, loadPeople } = usePeople();
+  const { people: directoryData, peopleIndex, loadPeople } = usePeople();
   const { scheduleData, selectedSemester } = useData();
   const { showNotification } = useUI();
 
@@ -63,11 +63,17 @@ const PAFWorkflow = ({ embedded = false }) => {
   }, [directoryData]);
 
   // Build a map of instructorId -> courses for current semester
-  const coursesByInstructorId = useMemo(() => {
-    if (!Array.isArray(scheduleData)) return new Map();
-
-    return buildPAFCoursesByInstructorId(scheduleData, adjuncts);
-  }, [scheduleData, adjuncts]);
+  const { coursesByInstructorId, ambiguous } = useMemo(() => {
+    const ambiguous = new Set();
+    const coursesByInstructorId = buildPAFCoursesByInstructorId(scheduleData, directoryData, {
+      resolvePersonId: peopleIndex?.resolvePersonId,
+      onAmbiguousName: (course, name) => {
+        const section = formatCourseForPAF(course)?.courseLine || course.crn || "Unknown section";
+        ambiguous.add(section + " — " + name);
+      },
+    });
+    return { coursesByInstructorId, ambiguous: [...ambiguous] };
+  }, [scheduleData, directoryData, peopleIndex]);
 
   // Adjuncts with their courses for this semester
   const adjunctsWithCourses = useMemo(() => {
@@ -120,8 +126,10 @@ const PAFWorkflow = ({ embedded = false }) => {
     if (success) {
       setCopiedField(fieldKey);
       setTimeout(() => setCopiedField(null), 2000);
+    } else {
+      showNotification?.("error", "Copy failed", "Select the text and copy it manually.");
     }
-  }, []);
+  }, [showNotification]);
 
   const toggleIgniteReveal = (id) => {
     setRevealedIgniteIds((prev) => {
@@ -272,6 +280,7 @@ const PAFWorkflow = ({ embedded = false }) => {
               />
               <input
                 type="text"
+                aria-label="Search adjuncts by name, email, or Baylor ID"
                 placeholder="Search by name, email, or Baylor ID…"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
@@ -280,6 +289,14 @@ const PAFWorkflow = ({ embedded = false }) => {
             </div>
           </div>
 
+          {ambiguous.length > 0 && (
+            <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p>Multiple people share a name. Choose the instructor in Courses → Manage to include these assignments.</p>
+              <ul className="list-disc pl-5">
+                {ambiguous.map((entry) => <li key={entry}>{entry}</li>)}
+              </ul>
+            </div>
+          )}
           {adjunctsWithCoursesThisTerm.length === 0 ? (
             <div className="text-center py-12">
               <Users className="mx-auto h-12 w-12 text-gray-400" />
@@ -287,8 +304,8 @@ const PAFWorkflow = ({ embedded = false }) => {
                 No adjuncts with courses
               </h3>
               <p className="mt-1 text-sm text-gray-500">
-                {filteredAdjuncts.length > 0
-                  ? "No adjuncts match your search and have courses this semester."
+                {searchText.trim()
+                  ? "No adjuncts with courses match this search."
                   : `No adjuncts have courses assigned for ${selectedSemester}.`}
               </p>
             </div>
@@ -307,8 +324,10 @@ const PAFWorkflow = ({ embedded = false }) => {
                     className="border border-gray-200 rounded-lg overflow-hidden"
                   >
                     {/* Header row */}
-                    <div
-                      className="flex items-center justify-between p-4 bg-gray-50 cursor-pointer hover:bg-gray-100 transition-colors"
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      className="flex w-full items-center justify-between p-4 text-left bg-gray-50 hover:bg-gray-100 transition-colors"
                       onClick={() => toggleExpand(adjunct.id)}
                     >
                       <div className="flex items-center gap-3">
@@ -327,7 +346,7 @@ const PAFWorkflow = ({ embedded = false }) => {
                           </div>
                         </div>
                       </div>
-                    </div>
+                    </button>
 
                     {/* Expanded content */}
                     {isExpanded && (
@@ -393,10 +412,12 @@ const PAFWorkflow = ({ embedded = false }) => {
                                 <input
                                   value={igniteIdDraft}
                                   onChange={(e) => {
-                                    const v = e.target.value.replace(/\D/g, "");
-                                    setIgniteIdDraft(v);
+                                    setIgniteIdDraft(e.target.value);
                                     if (igniteIdError) setIgniteIdError("");
                                   }}
+                                  inputMode="numeric"
+                                  aria-label="Ignite person number"
+                                  aria-invalid={Boolean(igniteIdError)}
                                   placeholder="Numeric ID"
                                   className={`w-32 px-2 py-1 border rounded text-sm font-mono ${
                                     igniteIdError
@@ -420,7 +441,7 @@ const PAFWorkflow = ({ embedded = false }) => {
                                   <X size={14} />
                                 </button>
                                 {igniteIdError && (
-                                  <span className="text-xs text-red-600 flex items-center gap-1">
+                                  <span role="alert" className="text-xs text-red-600 flex items-center gap-1">
                                     <AlertCircle size={12} />
                                     {igniteIdError}
                                   </span>

@@ -151,8 +151,15 @@ describe("sign settings", () => {
       orientation: "portrait",
       note: "Questions? Call the front desk.",
     };
-    saveSignSettings(settings);
-    expect(getSavedSignSettings()).toEqual(settings);
+    saveSignSettings(settings, "user-a");
+    expect(getSavedSignSettings("user-a")).toEqual(settings);
+    expect(getSavedSignSettings("user-b").note).toBe("");
+  });
+
+  it("keeps old paper preferences while ignoring unowned print notes", () => {
+    window.localStorage.setItem("studentScheduleSignSettings", JSON.stringify({ paper: "tabloid", note: "Old note" }));
+    expect(getSavedSignSettings("user-a")).toMatchObject({ paper: "tabloid", note: "" });
+    expect(getSavedSignSettings().note).toBe("");
   });
 
   it("ignores unknown or corrupted values", () => {

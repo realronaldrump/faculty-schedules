@@ -83,7 +83,7 @@ const logChange = async (changeData) => {
       `${String(changeData.action || 'change').toLowerCase()}_${changeData.collection || 'data'}`,
       { entity: String(changeData.entity || '').slice(0, 120) },
     );
-    console.log('📝 Change logged:', logEntry);
+
   } catch (error) {
     console.error('❌ Error logging change:', error);
     // Don't throw error to prevent breaking the main operation

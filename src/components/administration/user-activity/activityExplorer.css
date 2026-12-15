@@ -674,6 +674,15 @@
   margin-top: 0.6rem;
 }
 @media (max-width: 700px) {
+  .activity-tabs {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+  .activity-tabs button {
+    gap: 0.25rem;
+    font-size: 0.9rem;
+  }
   .activity-page-header {
     flex-wrap: wrap;
   }

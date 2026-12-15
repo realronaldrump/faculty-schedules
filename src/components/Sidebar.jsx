@@ -117,6 +117,8 @@ const Sidebar = ({
       if (section.children) {
         const child = section.children.find((c) => c.id === id);
         if (child) return child;
+        const tab = section.children.flatMap(getSidebarChildren).find(t=>t.id===id);
+        if(tab) return tab;
       }
     }
     return null;
@@ -232,7 +234,7 @@ const Sidebar = ({
             const hasChildren = item.children && item.children.length > 0;
             const isExpanded = expandedSections.includes(item.id);
             const visibleChildren = hasChildren
-              ? item.children.filter((child) => !isHidden(child))
+              ? item.children.filter((child) => !child.aliasOnly && !isHidden(child))
               : [];
             const sectionAllowed = hasChildren
               ? visibleChildren.length > 0
@@ -317,7 +319,7 @@ const Sidebar = ({
                       const isPinned = pinnedPages.includes(child.id);
                       const visibleSidebarChildren = getSidebarChildren(
                         child,
-                      ).filter((sidebarChild) => !isHidden(sidebarChild));
+                      ).filter((sidebarChild) => !sidebarChild.hubOnly && !isHidden(sidebarChild));
                       const hasSidebarChildren =
                         visibleSidebarChildren.length > 0;
                       const sidebarChildExpanded = expandedSections.includes(
@@ -450,7 +452,7 @@ const Sidebar = ({
             <div className="text-xs text-gray-500">
               Human Sciences & Design
             </div>
-            <div className="text-xs text-gray-400 mt-2">
+            <div className="text-xs text-gray-600 mt-2">
               Davis&apos;s Big Beautiful Dashboard
             </div>
           </div>

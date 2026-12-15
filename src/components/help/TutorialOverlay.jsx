@@ -368,7 +368,6 @@ const TutorialOverlay = () => {
     endTutorial,
     actionCompleted,
     markActionCompleted,
-    isTutorialSaving,
     isTutorialEnding,
     tutorialError,
   } = useTutorial();
@@ -582,7 +581,7 @@ const TutorialOverlay = () => {
 
   // Keyboard navigation
   useEffect(() => {
-    if (!activeTutorial || isPaused || isTutorialSaving || isTutorialEnding) return;
+    if (!activeTutorial || isPaused || isTutorialEnding) return;
 
     const handleKeyDown = (e) => {
       // Keys belong to the page while typing or while a dialog (e.g. a contact
@@ -608,7 +607,7 @@ const TutorialOverlay = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTutorial, nextStep, prevStep, endTutorial, isPaused, isTutorialSaving, isTutorialEnding]);
+  }, [activeTutorial, nextStep, prevStep, endTutorial, isPaused, isTutorialEnding]);
 
   // Don't render if no active tutorial or paused
   if (!activeTutorial || isPaused || !currentStep) {
@@ -635,7 +634,7 @@ const TutorialOverlay = () => {
           canAdvance={canAdvance}
           actionCompleted={actionCompleted}
           onMeasure={measureCard}
-          isBusy={isTutorialSaving || isTutorialEnding}
+          isBusy={isTutorialEnding}
           error={tutorialError}
         />
       );
@@ -692,7 +691,7 @@ const TutorialOverlay = () => {
         canAdvance={canAdvance}
         actionCompleted={actionCompleted}
         onMeasure={measureCard}
-        isBusy={isTutorialSaving || isTutorialEnding}
+        isBusy={isTutorialEnding}
         error={tutorialError}
       />
     </>

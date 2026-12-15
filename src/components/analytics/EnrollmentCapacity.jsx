@@ -137,11 +137,11 @@ const SectionTable = ({ title, description, rows, onSelect, dataTutorial }) => {
                 <td className="table-cell text-gray-700">
                   {s.room || "—"}
                   {s.roomCapacity ? (
-                    <span className="text-xs text-gray-400"> (cap {s.roomCapacity})</span>
+                    <span className="text-xs text-gray-600"> (cap {s.roomCapacity})</span>
                   ) : null}
                 </td>
                 <td className="table-cell text-gray-700">
-                  {s.enrollment}
+                  {s.enrollment ?? "—"}
                   {s.max != null ? ` / ${s.max}` : ""}
                 </td>
                 <td className="table-cell">
@@ -155,7 +155,7 @@ const SectionTable = ({ title, description, rows, onSelect, dataTutorial }) => {
                   )}
                 </td>
                 <td className="table-cell text-xs text-gray-600 max-w-xs">
-                  {s.hints[0] || ""}
+                  {s.hints.join(" ")}
                 </td>
               </tr>
             ))}
@@ -172,15 +172,16 @@ const EnrollmentCapacity = () => {
     scheduleData = [],
     spacesList = [],
     selectedSemester,
+    setSelectedSemester,
     availableSemesters = [],
   } = useData();
 
-  const [term, setTerm] = useState(selectedSemester || "");
+
   const [thresholds, setThresholds] = useState(DEFAULT_THRESHOLDS);
   const [showThresholds, setShowThresholds] = useState(false);
   const [detail, setDetail] = useState(null);
 
-  const effectiveTerm = term || selectedSemester || "";
+  const effectiveTerm = selectedSemester || "";
 
   const capacityByLabel = useMemo(
     () => buildCapacityMap(spacesList),
@@ -209,17 +210,16 @@ const EnrollmentCapacity = () => {
     <div className="space-y-6">
       <PageHeader
         title="Enrollment & Capacity"
-        subtitle="Actionable flags from the official schedule — what needs a section, a bigger room, or a second look."
         className="mb-0"
         actions={
           <div className="min-w-40">
             <label className="mb-1 block text-xs font-medium uppercase tracking-wide text-gray-500">
-              Analysis term
+              Semester
             </label>
             <SelectDropdown
               data-tutorial="capacity-term"
               value={effectiveTerm}
-              onChange={(e) => setTerm(e.target.value)}
+              onChange={(e) => setSelectedSemester(e.target.value)}
               className="rounded-lg border border-gray-300 px-3 py-2 focus:border-baylor-green focus:outline-none focus:ring-1 focus:ring-baylor-green"
             >
               {termOptions.length === 0 && <option value="">No terms</option>}
@@ -305,6 +305,9 @@ const EnrollmentCapacity = () => {
         )}
       </div>
 
+      {analysis.sections.some(s=>s.enrollment==null) && (
+        <p className="text-sm text-amber-900" role="status">Missing enrollment · {analysis.sections.filter(s=>s.enrollment==null).length}</p>
+      )}
       {analysis.summary.total === 0 && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex gap-2">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />

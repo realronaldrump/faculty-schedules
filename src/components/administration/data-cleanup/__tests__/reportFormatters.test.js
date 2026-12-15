@@ -8,8 +8,7 @@ import {
   summarizeBaselineReport,
   summarizeLocationApplyReport,
   summarizeLocationPreview,
-  summarizeOrphanCleanup,
-  summarizeOrphanScan,
+  summarizeImportReview,
   summarizeTermRepairPreview,
   summarizeTermRepairReport,
 } from "../reportFormatters";
@@ -297,40 +296,22 @@ describe("report formatters", () => {
     );
   });
 
-  it("formats unused imported item scan and cleanup summaries", () => {
-    const scanSummary = summarizeOrphanScan(
-      {
-        schedules: [{ id: "s1" }],
-        people: [{ id: "p1" }, { id: "p2" }],
-        rooms: [],
-        total: 3,
-      },
-      "Spring 2026",
-    );
-
-    expect(scanSummary.title).toBe("Unused imported items check complete");
-    expect(scanSummary.items).toEqual(
-      expect.arrayContaining([
-        { label: "Semester", value: "Spring 2026" },
-        { label: "Unused classes", value: 1 },
-        { label: "Unused people", value: 2 },
-        { label: "Unused rooms", value: 0 },
-        { label: "Total items", value: 3 },
-      ]),
-    );
-
-    const cleanupSummary = summarizeOrphanCleanup(
-      { deleted: 3, errors: 0 },
-      "Spring 2026",
-    );
-
-    expect(cleanupSummary.title).toBe("Unused imported items removed");
-    expect(cleanupSummary.items).toEqual(
-      expect.arrayContaining([
-        { label: "Semester", value: "Spring 2026" },
-        { label: "Removed items", value: 3 },
-        { label: "Errors", value: 0 },
-      ]),
-    );
+  it("reports import evidence and references without suggesting removal", () => {
+    const summary = summarizeImportReview({
+      term: "Spring 2026",
+      sections: 5,
+      confirmedImports: 3,
+      instructors: 2,
+      spaces: 1,
+    });
+    expect(summary.title).toBe("Semester review");
+    expect(summary.items).toEqual([
+      { label: "Semester", value: "Spring 2026" },
+      { label: "Sections reviewed", value: 5 },
+      { label: "Created by a recorded import", value: 3 },
+      { label: "Linked instructors", value: 2 },
+      { label: "Linked spaces", value: 1 },
+    ]);
+    expect(summary.nextStep).toBe("");
   });
 });

@@ -47,7 +47,8 @@ const mergeSnapshotRows = (snapshots = []) => {
  *
  * @param {string} termCode - The term code to delete (e.g., "202610")
  * @param {Object} options
- * @param {boolean} options.cleanupOrphanedRooms - Remove rooms only used by this semester (default: true)
+ * @param {boolean} options.cleanupOrphanedRooms - Remove rooms only used by this semester (default: false)
+ * @param {number} options.expectedScheduleCount - Count shown in the confirmation, if known.
  * @param {boolean} options.cleanupOrphanedPeople - Remove people only associated with this semester (default: false)
  * @param {boolean} options.deleteTransactions - Mark related import transactions as deleted (default: true)
  * @param {boolean} options.dryRun - Preview what would be deleted without actually deleting (default: false)
@@ -55,7 +56,8 @@ const mergeSnapshotRows = (snapshots = []) => {
  */
 export const deleteSemesterImport = async (termCode, options = {}) => {
   const {
-    cleanupOrphanedRooms = true,
+    cleanupOrphanedRooms = false,
+    expectedScheduleCount,
     cleanupOrphanedPeople = false, // Always false by default - preserve faculty records
     deleteTransactions = true,
     dryRun = false
@@ -99,6 +101,9 @@ export const deleteSemesterImport = async (termCode, options = {}) => {
       section: s.section
     }));
     report.schedulesDeleted = schedules.length;
+    if (expectedScheduleCount != null && schedules.length !== expectedScheduleCount) {
+      throw Object.assign(new Error('Schedule changed since confirmation.'), { code: 'term-changed' });
+    }
 
     // 2. Collect spaceIds and instructorIds used by these schedules
     const usedSpaceIds = new Set();

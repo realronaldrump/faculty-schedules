@@ -9,15 +9,20 @@ export default function useStudentJobEditor(jobs, setJobs, employment) {
   const [editor, setEditor] = useState(null);
   const [jobError, setJobError] = useState("");
 
+  // Payroll, the employment timeline and Save must preview the same jobs,
+  // including an unfinished edit when its JobCard is on another tab.
+  const draftJobs = editor ? [...jobs] : jobs;
+  if (editor) {
+    if (editor.index === "new") draftJobs.push(editor.draft);
+    else draftJobs[editor.index] = editor.draft;
+  }
+
   const collectJobs = () => {
     if (!editor) return jobs;
     const error = getStudentJobError(editor.draft);
     setJobError(error);
     if (error) return null;
-    const next = [...jobs];
-    if (editor.index === "new") next.push(editor.draft);
-    else next[editor.index] = editor.draft;
-    return next;
+    return draftJobs;
   };
 
   const commitJob = () => {
@@ -67,5 +72,5 @@ export default function useStudentJobEditor(jobs, setJobs, employment) {
     cancelJob();
   };
 
-  return { editor, jobError, collectJobs, commitJob, startNewJob, startEditingJob, changeDraft, cancelJob, removeJob };
+  return { editor, draftJobs, jobError, collectJobs, commitJob, startNewJob, startEditingJob, changeDraft, cancelJob, removeJob };
 }

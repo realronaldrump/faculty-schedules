@@ -15,8 +15,8 @@ import {
 import { getImportTransactions, rollbackTransaction, deleteTransaction } from '../../utils/import/core';
 import { buildGroupedChanges } from '../../utils/import/transaction-model';
 import Modal from '../shared/Modal';
+import ConfirmDialog from '../shared/ConfirmDialog';
 import { getUserFacingErrorMessage } from '../../utils/errorMessages';
-import { pluralize } from '../../utils/pluralize';
 
 const getCollectionChangeCount = (groupedChanges, collection) => (
   Object.values(groupedChanges[collection] || { added: [], modified: [], deleted: [] })
@@ -27,12 +27,19 @@ const ImportHistoryModal = ({
   onClose,
   showNotification,
   onDataRefresh,
+  onResumePreview,
+  onDeletePreview,
   initialSelectedTransactionId = "",
 }) => {
   const [transactions, setTransactions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [rollbackError, setRollbackError] = useState("");
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [isRollingBack, setIsRollingBack] = useState(false);
   const [showConfirmRollback, setShowConfirmRollback] = useState(null);
+  const [deletePreviewId, setDeletePreviewId] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     loadTransactions();
@@ -64,6 +71,8 @@ const ImportHistoryModal = ({
   }, [transactions, initialSelectedTransactionId]);
 
   const loadTransactions = async () => {
+    setLoading(true);
+    setLoadError(false);
     try {
       const allTransactions = await getImportTransactions();
       // Sort by timestamp, most recent first
@@ -71,7 +80,9 @@ const ImportHistoryModal = ({
       setTransactions(sorted);
     } catch (error) {
       console.error('Error loading transactions:', error);
-      setTransactions([]);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -79,30 +90,37 @@ const ImportHistoryModal = ({
     setIsRollingBack(true);
     try {
       await rollbackTransaction(transactionId);
-      showNotification('success', 'Import Rolled Back', 'All changes have been successfully reversed');
+      showNotification('success', 'Import Rolled Back', 'The recorded import changes were reversed.');
       await loadTransactions();
-      onDataRefresh?.();
+      try {
+        await onDataRefresh?.();
+      } catch {
+        showNotification('warning', 'Rollback saved', 'Reload the dashboard to see the restored records.');
+      }
       setShowConfirmRollback(null);
     } catch (error) {
       console.error('Error rolling back transaction:', error);
-      showNotification(
-        'error',
-        'Rollback Failed',
-        getUserFacingErrorMessage(error, 'Failed to roll back the import. Please try again.'),
-      );
+      setRollbackError(getUserFacingErrorMessage(error, 'Could not roll back this import. Review the history and try again.'));
+      setShowConfirmRollback(null);
     } finally {
       setIsRollingBack(false);
     }
   };
 
   const handleDeleteTransaction = async (transactionId) => {
+    if (deleting || !transactionId) return;
+    setDeleting(true);
     try {
       await deleteTransaction(transactionId);
+      onDeletePreview?.(transactionId);
       await loadTransactions();
       showNotification('success', 'Transaction Deleted', 'Import record has been removed');
     } catch (error) {
       console.error('Error deleting transaction:', error);
-      showNotification('error', 'Delete Failed', 'Failed to delete the transaction record');
+      showNotification('error', 'Delete Failed', getUserFacingErrorMessage(error, 'Could not delete this preview.'));
+    } finally {
+      setDeletePreviewId("");
+      setDeleting(false);
     }
   };
 
@@ -158,7 +176,8 @@ const ImportHistoryModal = ({
   };
 
   const TransactionDetails = ({ transaction }) => {
-    const allChanges = transaction.getAllChanges();
+    const allChanges = transaction.getAllChanges().filter((change) =>
+      transaction.status === 'preview' || (change.applied && !change.noop));
     const groupedChanges = buildGroupedChanges(allChanges);
 
     return (
@@ -220,14 +239,14 @@ const ImportHistoryModal = ({
   };
 
   const ConfirmRollbackModal = ({ transaction, onConfirm, onCancel, isLoading }) => (
-    <Modal isOpen onClose={onCancel} size="sm" showClose={false} bodyClassName="p-6">
+    <Modal isOpen onClose={onCancel} size="sm" showClose={false} closeOnEsc={!isLoading} closeOnOverlayClick={!isLoading} bodyClassName="p-6">
       <div className="flex items-center space-x-3 mb-4">
         <div className="p-2 bg-red-100 rounded-lg">
           <AlertTriangle className="w-6 h-6 text-red-600" />
         </div>
         <div>
           <h3 className="text-lg font-semibold text-gray-900">Confirm Rollback</h3>
-          <p className="text-sm text-gray-600">This action will reverse all changes</p>
+          <p className="text-sm text-gray-600">Reverse the recorded changes from this import.</p>
         </div>
       </div>
 
@@ -238,8 +257,8 @@ const ImportHistoryModal = ({
         <p className="flex gap-2 text-sm text-gray-600 bg-red-50 p-3 rounded-lg">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
           <span>
-            This will permanently delete all {pluralize(transaction.stats.totalChanges, 'imported record')}{' '}
-            and restore the database to its previous state. This action cannot be undone.
+            This removes records the import created and restores fields it changed.
+            If a later edit conflicts, the entire rollback stops. This action cannot be undone.
           </span>
         </p>
       </div>
@@ -280,10 +299,19 @@ const ImportHistoryModal = ({
         onClose={onClose}
         size="lg"
         title="Import History"
-        subtitle="Manage and review all data imports"
-        bodyClassName="flex-1 overflow-hidden"
+        subtitle="Review imports and resume saved previews."
+        closeOnEsc={!showConfirmRollback && !deletePreviewId}
+        bodyClassName="flex flex-col overflow-y-auto"
       >
-        {transactions.length === 0 ? (
+        {rollbackError && <p role="alert" className="px-4 py-2 text-sm text-red-700">{rollbackError}</p>}
+        {loading ? (
+          <p className="p-5" role="status">Loading imports…</p>
+        ) : loadError ? (
+          <div className="p-5 space-y-3">
+            <p role="alert">Could not load import history.</p>
+            <button className="btn-secondary" onClick={loadTransactions}>Try again</button>
+          </div>
+        ) : transactions.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center">
                   <Database className="w-12 h-12 text-gray-400 mx-auto mb-4" />
@@ -292,19 +320,21 @@ const ImportHistoryModal = ({
                 </div>
               </div>
             ) : (
-              <div className="flex h-full">
+              <div className="flex min-h-0 flex-col sm:flex-row">
                 {/* Transaction List */}
-                <div className="w-1/2 border-r border-gray-200 overflow-y-auto">
+                <div className="max-h-[28vh] sm:max-h-none sm:w-1/2 border-r border-gray-200 overflow-y-auto">
                   <div className="p-4">
                     <h3 className="font-semibold text-gray-900 mb-3">Import Transactions</h3>
                     <div className="space-y-3">
                       {transactions.map((transaction) => {
                         const StatusIcon = getStatusIcon(transaction.status);
                         return (
-                          <div
+                          <button
+                            type="button"
                             key={transaction.id}
-                            onClick={() => setSelectedTransaction(transaction)}
-                            className={`p-4 border rounded-lg cursor-pointer transition-colors ${selectedTransaction?.id === transaction.id
+                            aria-pressed={selectedTransaction?.id === transaction.id}
+                            onClick={() => { setSelectedTransaction(transaction); setRollbackError(""); }}
+                            className={`block w-full text-left p-4 border rounded-lg cursor-pointer transition-colors ${selectedTransaction?.id === transaction.id
                                 ? 'border-baylor-green bg-baylor-green/5'
                                 : 'border-gray-200 hover:border-gray-300'
                               }`}
@@ -326,7 +356,7 @@ const ImportHistoryModal = ({
                             <div className="text-sm text-gray-700">
                               {transaction.stats.totalChanges} changes
                             </div>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -334,15 +364,15 @@ const ImportHistoryModal = ({
                 </div>
 
                 {/* Transaction Details */}
-                <div className="w-1/2 overflow-y-auto">
+                <div className="sm:w-1/2 overflow-y-auto">
                   {selectedTransaction ? (
                     <div className="p-4">
-                      <div className="flex items-center justify-between mb-4">
+                      <div className="flex flex-wrap gap-2 items-center justify-between mb-4">
                         <h3 className="font-semibold text-gray-900">Import Details</h3>
                         <div className="flex items-center space-x-2">
                           {['committed', 'partial', 'failed', 'failed_integrity'].includes(selectedTransaction.status) && (
                             <button
-                              onClick={() => setShowConfirmRollback(selectedTransaction)}
+                              onClick={() => { setRollbackError(""); setShowConfirmRollback(selectedTransaction); }}
                               className="px-3 py-1 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors text-sm flex items-center space-x-1"
                             >
                               <RotateCcw className="w-3 h-3" />
@@ -350,13 +380,24 @@ const ImportHistoryModal = ({
                             </button>
                           )}
                           {selectedTransaction.status === 'preview' && (
-                            <button
-                              onClick={() => handleDeleteTransaction(selectedTransaction.id)}
-                              className="px-3 py-1 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors text-sm flex items-center space-x-1"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Delete</span>
-                            </button>
+                            <>
+                              {onResumePreview && (
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={() => onResumePreview(selectedTransaction)}
+                                >
+                                  Resume Preview
+                                </button>
+                              )}
+                              <button
+                                onClick={() => setDeletePreviewId(selectedTransaction.id)}
+                                className="px-3 py-1 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors text-sm flex items-center space-x-1"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -392,12 +433,9 @@ const ImportHistoryModal = ({
                             <div className="flex items-center space-x-2">
                               <CheckCircle className="w-4 h-4 text-green-700" />
                               <span className="text-sm font-medium text-green-800">
-                                Rollback verified
+                                Rollback completed
                               </span>
                             </div>
-                            <p className="text-sm text-green-800 mt-1">
-                              Rollback completed and verification checks passed.
-                            </p>
                             {selectedTransaction.rollbackVerification && (
                               <div className="text-xs text-green-900 mt-2">
                                 Checked {selectedTransaction.rollbackVerification.checked || 0} applied change
@@ -434,6 +472,17 @@ const ImportHistoryModal = ({
               </div>
             )}
       </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(deletePreviewId)}
+        title="Delete saved preview?"
+        message="The preview will disappear from Import History. Department records will stay unchanged."
+        variant="danger"
+        confirmText="Delete preview"
+        confirmDisabled={deleting}
+        onConfirm={() => handleDeleteTransaction(deletePreviewId)}
+        onCancel={() => !deleting && setDeletePreviewId("")}
+      />
 
       {/* Confirm Rollback Modal */}
       {showConfirmRollback && (

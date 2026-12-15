@@ -66,7 +66,7 @@ const Toolbar = ({
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-gray-400" />
               <input
-                type="date"
+                type="date" aria-label="Snapshot date"
                 className="form-input"
                 value={selectedDate}
                 onChange={(e) => onDateChange(e.target.value)}

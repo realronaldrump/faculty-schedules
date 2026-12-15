@@ -480,7 +480,7 @@ export const TUTORIALS = {
     id: "add-student-worker",
     title: "Add Student Worker Tutorial",
     description:
-      "Hands-on tutorial: Create a test student worker (auto-deleted after).",
+      "Practice adding a student worker without changing the directory.",
     estimatedTime: "5 min",
     category: "People Management",
     targetPage: "people/directory?tab=student",
@@ -490,7 +490,7 @@ export const TUTORIALS = {
         id: "welcome",
         title: "Interactive Tutorial",
         content:
-          "In this hands-on tutorial, you'll create a REAL test student worker to practice the workflow. Don't worry - the test data will be automatically deleted when the tutorial ends. Look for the [TUTORIAL] prefix to identify test records.",
+          "Practice with a sample student. Your entries stay in this tab.",
         target: null,
         position: "center",
         action: null,
@@ -645,7 +645,7 @@ export const TUTORIALS = {
         id: "save-student",
         title: "Save the Test Student",
         content:
-          "Click 'Save Student' to create the test record. After saving, the tutorial will automatically delete this test student when you finish or exit.",
+          "Click 'Save Student' to finish the practice form.",
         target: '[data-tutorial="save-student-btn"]',
         position: "top",
         action: "Click Save Student to create the record",
@@ -656,7 +656,7 @@ export const TUTORIALS = {
         id: "complete",
         title: "Tutorial Complete! 🎉",
         content:
-          "Excellent work! You've learned how to add a student worker. The test student '[TUTORIAL] Test Student' will be automatically deleted now. In real use, you would enter actual student information following these same steps.",
+          "Practice complete. No student was added to the directory.",
         target: null,
         position: "center",
         action: null,
@@ -1114,7 +1114,7 @@ export const TUTORIALS = {
         id: "list",
         title: "Manage reservations",
         content:
-          'Upcoming reservations (today and later) are listed here. Use "Outlook" to download a calendar invite (.ics), or "Cancel" to delete a reservation (it takes effect immediately).',
+          'Upcoming reservations (today and later) are listed here. Use "Outlook" to download a calendar invite (.ics), or "Cancel" to review and confirm cancellation.',
         target: '[data-tutorial="reservation-list"]',
         position: "top",
         action: null,
@@ -1308,13 +1308,9 @@ export const TutorialProvider = ({ children }) => {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [actionCompleted, setActionCompleted] = useState(false);
-  const [isTutorialSaving, setIsTutorialSaving] = useState(false);
   const [isTutorialEnding, setIsTutorialEnding] = useState(false);
   const [tutorialError, setTutorialError] = useState("");
 
-  // Tutorial-created data tracking (for cleanup)
-  const [tutorialStudentId, setTutorialStudentId] = useState(null);
-  const cleanupCallbackRef = useRef(null);
   const endingTutorialRef = useRef(false);
   const stepWriteTimerRef = useRef(null);
 
@@ -1441,7 +1437,7 @@ export const TutorialProvider = ({ children }) => {
   // End/exit tutorial
   const endTutorial = useCallback(
     async (markComplete = false) => {
-      if (isTutorialSaving || endingTutorialRef.current) return;
+      if (endingTutorialRef.current) return;
       endingTutorialRef.current = true;
       setIsTutorialEnding(true);
       setTutorialError("");
@@ -1462,19 +1458,6 @@ export const TutorialProvider = ({ children }) => {
             ).catch((error) =>
               console.warn("Failed to record tutorial step:", error),
             );
-          }
-        }
-
-        // Run cleanup callback if registered (e.g., delete tutorial student)
-        if (cleanupCallbackRef.current) {
-          try {
-            await cleanupCallbackRef.current(tutorialStudentId);
-          } catch (error) {
-            console.error("Tutorial cleanup failed:", error);
-            if (markComplete) {
-              setTutorialError("The test student could not be removed. Select Finish to retry, or exit the tutorial.");
-              return;
-            }
           }
         }
 
@@ -1514,14 +1497,12 @@ export const TutorialProvider = ({ children }) => {
         setCurrentStepIndex(0);
         setIsPaused(false);
         setActionCompleted(false);
-        setTutorialStudentId(null);
-        cleanupCallbackRef.current = null;
       } finally {
         endingTutorialRef.current = false;
         setIsTutorialEnding(false);
       }
     },
-    [activeTutorial, currentStepIndex, tutorialStudentId, actor, isTutorialSaving],
+    [activeTutorial, currentStepIndex, actor],
   );
 
   // Navigate tutorial steps
@@ -1594,11 +1575,6 @@ export const TutorialProvider = ({ children }) => {
     }
   }, [endTutorial, actor]);
 
-  // Register cleanup callback for tutorial-created data
-  const registerCleanupCallback = useCallback((callback) => {
-    cleanupCallbackRef.current = callback;
-  }, []);
-
   // Check if currently in tutorial mode for add-student-worker tutorial
   const isTutorialMode = useMemo(() => {
     return activeTutorial?.id === "add-student-worker";
@@ -1627,8 +1603,6 @@ export const TutorialProvider = ({ children }) => {
       isPaused,
       progress,
       actionCompleted,
-      isTutorialSaving,
-      setIsTutorialSaving,
       isTutorialEnding,
       tutorialError,
 
@@ -1655,9 +1629,6 @@ export const TutorialProvider = ({ children }) => {
       resetAllProgress,
 
       // Tutorial student management (for interactive tutorials)
-      tutorialStudentId,
-      setTutorialStudentId,
-      registerCleanupCallback,
       isTutorialMode,
 
       // Static data
@@ -1670,7 +1641,6 @@ export const TutorialProvider = ({ children }) => {
       isPaused,
       progress,
       actionCompleted,
-      isTutorialSaving,
       isTutorialEnding,
       tutorialError,
       startTutorial,
@@ -1686,9 +1656,6 @@ export const TutorialProvider = ({ children }) => {
       isTutorialCompleted,
       showTooltips,
       resetAllProgress,
-      tutorialStudentId,
-      setTutorialStudentId,
-      registerCleanupCallback,
       isTutorialMode,
     ],
   );

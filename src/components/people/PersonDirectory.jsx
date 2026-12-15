@@ -187,10 +187,12 @@ const buildBaseColumns = ({
           value={editFormData.email || ''}
           onChange={handleChange}
           className={getInputClass('email')}
+          aria-label="Email"
+          aria-invalid={Boolean(errors.email)}
           placeholder="email@baylor.edu"
           type="email"
         />
-        {errors.email && <p className="text-red-600 text-xs mt-1">{errors.email}</p>}
+        {errors.email && <p role="alert" className="text-red-600 text-xs mt-1">{errors.email}</p>}
       </div>
     ),
     renderCreate: () => (
@@ -200,10 +202,12 @@ const buildBaseColumns = ({
           value={newRecord.email || ''}
           onChange={handleCreateChange}
           className={getInputClass('email')}
+          aria-label="Email"
+          aria-invalid={Boolean(errors.email)}
           placeholder="email@baylor.edu"
           type="email"
         />
-        {errors.email && <p className="text-red-600 text-xs mt-1">{errors.email}</p>}
+        {errors.email && <p role="alert" className="text-red-600 text-xs mt-1">{errors.email}</p>}
       </div>
     )
   };
@@ -576,6 +580,7 @@ const ConfiguredPersonDirectory = (props) => {
   });
 
   const {
+    isSaving,
     handleEdit,
     handleCancel,
     handleSave,
@@ -793,6 +798,7 @@ const ConfiguredPersonDirectory = (props) => {
             className="p-2 text-green-600 hover:bg-green-100 rounded-full"
             title="Save changes"
             aria-label="Save changes"
+            disabled={isSaving}
           >
             <Save size={16} />
           </button>
@@ -801,6 +807,7 @@ const ConfiguredPersonDirectory = (props) => {
             className="p-2 text-red-600 hover:bg-red-100 rounded-full"
             title="Cancel editing"
             aria-label="Cancel editing"
+            disabled={isSaving}
           >
             <X size={16} />
           </button>
@@ -811,6 +818,7 @@ const ConfiguredPersonDirectory = (props) => {
     return (
       <div className="flex gap-1 justify-end">
         <button
+          disabled={isSaving}
           onClick={(event) => { event.stopPropagation(); handleEdit(record); }}
           className="p-2 text-baylor-green hover:bg-baylor-green/10 rounded-full"
           title={`Edit ${record.name || 'person'}`}
@@ -819,6 +827,7 @@ const ConfiguredPersonDirectory = (props) => {
           <Edit size={16} />
         </button>
         <button
+          disabled={isSaving}
           onClick={(event) => { event.stopPropagation(); handleDelete(record); }}
           className="p-2 text-red-600 hover:bg-red-100 rounded-full"
           title={`Delete ${record.name || 'person'}`}
@@ -828,7 +837,7 @@ const ConfiguredPersonDirectory = (props) => {
         </button>
       </div>
     );
-  }, [handleSave, handleCancel, handleEdit, handleDelete]);
+  }, [handleSave, handleCancel, handleEdit, handleDelete, isSaving]);
 
   const createActions = useCallback(() => (
     <div className="flex gap-2 justify-end">
@@ -837,6 +846,7 @@ const ConfiguredPersonDirectory = (props) => {
         className="p-2 text-baylor-green hover:bg-baylor-green/10 rounded-full"
         title="Save new person"
         aria-label="Save new person"
+        disabled={isSaving}
       >
         <Save size={16} />
       </button>
@@ -845,11 +855,12 @@ const ConfiguredPersonDirectory = (props) => {
         className="p-2 text-red-600 hover:bg-red-100 rounded-full"
         title="Cancel"
         aria-label="Cancel adding person"
+        disabled={isSaving}
       >
         <X size={16} />
       </button>
     </div>
-  ), [handleCreateSave, handleCancelCreate]);
+  ), [handleCreateSave, handleCancelCreate, isSaving]);
 
   const createRow = buildCreateRow({
     columns,
@@ -947,7 +958,10 @@ const ConfiguredPersonDirectory = (props) => {
       leadingActions={leadingNode}
       trailingActions={trailingNode}
       filterContent={filterNode}
-      bodyTop={bodyTopNode}
+      bodyTop={<>
+        {errors.general && <p role="alert" className="mb-3 text-sm text-red-700">{errors.general}</p>}
+        {bodyTopNode}
+      </>}
       bodyBottom={bodyBottomNode}
       tableProps={{
         editingId,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
+import { useAuth } from "../../../contexts/AuthContext";
 import { useUI } from "../../../contexts/UIContext";
 import { useSchedules } from "../../../contexts/ScheduleContext";
 import ConfirmDialog from "../../shared/ConfirmDialog";
@@ -11,9 +12,10 @@ import useDataCleanupActions from "./useDataCleanupActions";
 
 const DataCleanupRepairsPage = () => {
   const { showNotification } = useUI();
+  const { isOwner } = useAuth();
   const { termOptions = [], selectedTermMeta } = useSchedules();
 
-  const actions = useDataCleanupActions({ showNotification });
+  const actions = useDataCleanupActions({ showNotification, isOwner });
 
   const [isRareOpen, setIsRareOpen] = useState(false);
   const [isRareUnlocked, setIsRareUnlocked] = useState(false);
@@ -21,15 +23,17 @@ const DataCleanupRepairsPage = () => {
   const hasAutoScannedRef = useRef(false);
 
   useEffect(() => {
+    if (!isOwner) return;
     if (!actions.termCode && selectedTermMeta?.termCode) {
       actions.setTermCode(selectedTermMeta.termCode);
     }
-    if (!actions.orphanTermFilter && selectedTermMeta?.term) {
-      actions.setOrphanTermFilter(selectedTermMeta.term);
+    if (!actions.reviewTerm && selectedTermMeta?.term) {
+      actions.setReviewTerm(selectedTermMeta.term);
     }
   }, [
     actions,
-    actions.orphanTermFilter,
+    isOwner,
+    actions.reviewTerm,
     actions.termCode,
     selectedTermMeta?.term,
     selectedTermMeta?.termCode,
@@ -44,6 +48,7 @@ const DataCleanupRepairsPage = () => {
   }, [actions]);
 
   const confirmConfig = useMemo(() => {
+    if (!isOwner || !isRareUnlocked) return null;
     if (confirmType === "baseline") {
       return {
         variant: "danger",
@@ -51,7 +56,7 @@ const DataCleanupRepairsPage = () => {
         message:
           "This can update many entries across all terms. Use it only for large cleanup with support guidance.",
         confirmText: "Run Refresh",
-        confirmDisabled: actions.isRunningBaseline,
+        confirmDisabled: actions.isRunningBaseline || !actions.baselinePreviewReport,
         onConfirm: async () => {
           await actions.runBaseline();
         },
@@ -89,18 +94,14 @@ const DataCleanupRepairsPage = () => {
       };
     }
 
-    if (confirmType === "orphans") {
+    if (confirmType === "term") {
       return {
-        variant: "danger",
-        title: "Remove unused imported items?",
-        message:
-          "This permanently removes the unused imported items found in the selected term check.",
-        confirmText: "Remove Items",
-        confirmDisabled:
-          actions.isApplyingOrphanCleanup || actions.orphanTotal === 0,
-        onConfirm: async () => {
-          await actions.applyOrphanCleanup();
-        },
+        variant: "warning",
+        title: "Refresh this semester?",
+        message: "Apply the previewed room repairs, duplicate merges and cross-list links for this semester.",
+        confirmText: "Refresh semester",
+        confirmDisabled: actions.isRunningTermRepair || !actions.termRepairPreviewReport,
+        onConfirm: actions.runTermRepair,
       };
     }
 
@@ -120,12 +121,12 @@ const DataCleanupRepairsPage = () => {
     }
 
     return null;
-  }, [confirmType, actions]);
+  }, [confirmType, actions, isOwner, isRareUnlocked]);
 
   const closeConfirm = () => setConfirmType("");
 
   const handleConfirm = async () => {
-    if (!confirmConfig?.onConfirm) return;
+    if (!confirmConfig?.onConfirm || confirmConfig.confirmDisabled) return;
     try {
       await confirmConfig.onConfirm();
       closeConfirm();
@@ -155,7 +156,7 @@ const DataCleanupRepairsPage = () => {
     <div className="space-y-6">
       <PageHeader
         title="Data Health Check"
-        subtitle="Review routine cleanup, resolve data conflicts, and access guided repair tools."
+        subtitle="Review cleanup suggestions and resolve conflicts."
         className="mb-0"
       />
 
@@ -193,65 +194,63 @@ const DataCleanupRepairsPage = () => {
         />
       )}
 
-      <RareRepairToolsSection
-        isOpen={isRareOpen}
-        onToggleOpen={() => setIsRareOpen((prev) => !prev)}
-        isUnlocked={isRareUnlocked}
-        onUnlock={() => {
-          setIsRareUnlocked(true);
-          showNotification?.(
-            "warning",
-            "Support Tools Shown",
-            "Use these tools only with support guidance.",
-          );
-        }}
-        termOptions={termOptions}
-        baselinePreviewReport={actions.baselinePreviewReport}
-        isLoadingBaselinePreview={actions.isLoadingBaselinePreview}
-        onLoadBaselinePreview={actions.loadBaselinePreview}
-        baselineReport={actions.baselineReport}
-        isRunningBaseline={actions.isRunningBaseline}
-        onRequestBaselineConfirm={() => setConfirmType("baseline")}
-        termCode={actions.termCode}
-        setTermCode={actions.setTermCode}
-        termRepairPreviewReport={actions.termRepairPreviewReport}
-        isLoadingTermRepairPreview={actions.isLoadingTermRepairPreview}
-        onLoadTermRepairPreview={actions.loadTermRepairPreview}
-        termRepairReport={actions.termRepairReport}
-        isRunningTermRepair={actions.isRunningTermRepair}
-        onRunTermRepair={actions.runTermRepair}
-        locationPreview={actions.locationPreview}
-        locationApplyReport={actions.locationApplyReport}
-        isLoadingLocationPreview={actions.isLoadingLocationPreview}
-        isApplyingLocationMigration={actions.isApplyingLocationMigration}
-        onLoadLocationPreview={actions.loadLocationPreview}
-        onRequestLocationConfirm={() => setConfirmType("location")}
-        directorMigrationPreview={actions.directorMigrationPreview}
-        directorMigrationReport={actions.directorMigrationReport}
-        isLoadingDirectorMigrationPreview={actions.isLoadingDirectorMigrationPreview}
-        isApplyingDirectorMigration={actions.isApplyingDirectorMigration}
-        onLoadDirectorMigrationPreview={actions.loadDirectorMigrationPreview}
-        onRequestDirectorMigrationConfirm={() => setConfirmType("directors")}
-        orphanTermFilter={actions.orphanTermFilter}
-        setOrphanTermFilter={actions.setOrphanTermFilter}
-        orphanScan={actions.orphanScan}
-        orphanCleanupResult={actions.orphanCleanupResult}
-        orphanTotal={actions.orphanTotal}
-        isScanningOrphans={actions.isScanningOrphans}
-        isApplyingOrphanCleanup={actions.isApplyingOrphanCleanup}
-        onScanOrphans={actions.scanOrphans}
-        onRequestOrphanConfirm={() => setConfirmType("orphans")}
-        baylorIdCleanupPreview={actions.baylorIdCleanupPreview}
-        baylorIdCleanupReport={actions.baylorIdCleanupReport}
-        isLoadingBaylorIdCleanupPreview={
-          actions.isLoadingBaylorIdCleanupPreview
-        }
-        isApplyingBaylorIdCleanup={actions.isApplyingBaylorIdCleanup}
-        onLoadBaylorIdCleanupPreview={actions.loadBaylorIdCleanupPreview}
-        onRequestBaylorIdCleanupConfirm={() =>
-          setConfirmType("baylor-id-cleanup")
-        }
-      />
+      {isOwner && (
+        <RareRepairToolsSection
+          isOpen={isRareOpen}
+          onToggleOpen={() => setIsRareOpen((prev) => !prev)}
+          isUnlocked={isRareUnlocked}
+          onUnlock={() => {
+            setIsRareUnlocked(true);
+            showNotification?.(
+              "warning",
+              "Support Tools Shown",
+              "Use these tools only with support guidance.",
+            );
+          }}
+          termOptions={termOptions}
+          baselinePreviewReport={actions.baselinePreviewReport}
+          isLoadingBaselinePreview={actions.isLoadingBaselinePreview}
+          onLoadBaselinePreview={actions.loadBaselinePreview}
+          baselineReport={actions.baselineReport}
+          isRunningBaseline={actions.isRunningBaseline}
+          onRequestBaselineConfirm={() => setConfirmType("baseline")}
+          termCode={actions.termCode}
+          setTermCode={actions.setTermCode}
+          termRepairPreviewReport={actions.termRepairPreviewReport}
+          isLoadingTermRepairPreview={actions.isLoadingTermRepairPreview}
+          onLoadTermRepairPreview={actions.loadTermRepairPreview}
+          termRepairReport={actions.termRepairReport}
+          isRunningTermRepair={actions.isRunningTermRepair}
+          onRunTermRepair={() => setConfirmType("term")}
+          locationPreview={actions.locationPreview}
+          locationApplyReport={actions.locationApplyReport}
+          isLoadingLocationPreview={actions.isLoadingLocationPreview}
+          isApplyingLocationMigration={actions.isApplyingLocationMigration}
+          onLoadLocationPreview={actions.loadLocationPreview}
+          onRequestLocationConfirm={() => setConfirmType("location")}
+          directorMigrationPreview={actions.directorMigrationPreview}
+          directorMigrationReport={actions.directorMigrationReport}
+          isLoadingDirectorMigrationPreview={actions.isLoadingDirectorMigrationPreview}
+          isApplyingDirectorMigration={actions.isApplyingDirectorMigration}
+          onLoadDirectorMigrationPreview={actions.loadDirectorMigrationPreview}
+          onRequestDirectorMigrationConfirm={() => setConfirmType("directors")}
+          reviewTerm={actions.reviewTerm}
+          setReviewTerm={actions.setReviewTerm}
+          importReview={actions.importReview}
+          isReviewingImports={actions.isReviewingImports}
+          onReviewImports={actions.reviewImports}
+          baylorIdCleanupPreview={actions.baylorIdCleanupPreview}
+          baylorIdCleanupReport={actions.baylorIdCleanupReport}
+          isLoadingBaylorIdCleanupPreview={
+            actions.isLoadingBaylorIdCleanupPreview
+          }
+          isApplyingBaylorIdCleanup={actions.isApplyingBaylorIdCleanup}
+          onLoadBaylorIdCleanupPreview={actions.loadBaylorIdCleanupPreview}
+          onRequestBaylorIdCleanupConfirm={() =>
+            setConfirmType("baylor-id-cleanup")
+          }
+        />
+      )}
 
       <ConfirmDialog
         isOpen={Boolean(confirmConfig)}

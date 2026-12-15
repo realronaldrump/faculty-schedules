@@ -8,13 +8,7 @@
  * Person CRUD lives in usePeopleOperations.
  */
 
-import {
-  createContext,
-  useContext,
-  useState,
-  useMemo,
-  useCallback,
-} from "react";
+import { createContext, useContext, useState, useMemo, useRef, useCallback } from "react";
 import { db } from "../firebase";
 import { collection, getDocs } from "firebase/firestore";
 import { buildPeopleIndex } from "../utils/peopleUtils";
@@ -38,36 +32,46 @@ export const PeopleProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [loaded, setLoaded] = useState(false);
 
-  // Fetch all people (Directory Load)
+  const inFlight = useRef(null);
   const loadPeople = useCallback(
     async ({ force = false, throwOnError = false } = {}) => {
-      if (loaded && !force) return;
-
-      setLoading(true);
-      setError(null);
+      if (loaded && !force) return true;
+      if (!inFlight.current || force) {
+        setLoading(true);
+        setError(null);
+        const request = getDocs(collection(db, "people"));
+        inFlight.current = request;
+        request
+          .then(
+            (snapshot) => {
+              if (request !== inFlight.current) return;
+              setRawPeople(mapPeopleSnapshotDocs(snapshot.docs));
+              setLoaded(true);
+            },
+            (error) => {
+              if (request === inFlight.current) setError(error.message);
+            },
+          )
+          .finally(() => {
+            if (request === inFlight.current) {
+              inFlight.current = null;
+              setLoading(false);
+            }
+          });
+      }
       try {
-        console.log("👥 Loading People Directory...");
-        const snapshot = await getDocs(collection(db, "people"));
-        const people = mapPeopleSnapshotDocs(snapshot.docs);
-        setRawPeople(people);
-        setLoaded(true);
-        console.log(`✅ Loaded ${people.length} people.`);
+        await inFlight.current;
+        return true;
       } catch (err) {
-        console.error("❌ Error loading people:", err);
-        setError(err.message);
         if (throwOnError) throw err;
-      } finally {
-        setLoading(false);
+        return false;
       }
     },
     [loaded],
   );
 
   const peopleIndex = useMemo(() => buildPeopleIndex(rawPeople), [rawPeople]);
-  const canonicalPeople = useMemo(
-    () => peopleIndex.canonicalPeople,
-    [peopleIndex],
-  );
+  const canonicalPeople = useMemo(() => peopleIndex.canonicalPeople, [peopleIndex]);
 
   const value = useMemo(
     () => ({
@@ -79,25 +83,14 @@ export const PeopleProvider = ({ children }) => {
       loaded,
       loadPeople,
     }),
-    [
-      canonicalPeople,
-      rawPeople,
-      peopleIndex,
-      loading,
-      error,
-      loaded,
-      loadPeople,
-    ],
+    [canonicalPeople, rawPeople, peopleIndex, loading, error, loaded, loadPeople],
   );
 
-  return (
-    <PeopleContext.Provider value={value}>{children}</PeopleContext.Provider>
-  );
+  return <PeopleContext.Provider value={value}>{children}</PeopleContext.Provider>;
 };
 
 export const usePeople = () => {
   const context = useContext(PeopleContext);
-  if (!context)
-    throw new Error("usePeople must be used within a PeopleProvider");
+  if (!context) throw new Error("usePeople must be used within a PeopleProvider");
   return context;
 };

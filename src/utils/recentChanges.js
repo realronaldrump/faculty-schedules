@@ -13,24 +13,13 @@ import { db } from '../firebase';
  * @returns {Array} Array of change log entries
  */
 export const fetchRecentChanges = async (limitCount = 50) => {
-  try {
-    const changesQuery = query(
-      collection(db, 'changeLog'),
-      orderBy('timestamp', 'desc'),
-      limit(limitCount)
-    );
-
-    const snapshot = await getDocs(changesQuery);
-    const changes = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-
-    return changes;
-  } catch (error) {
-    console.error('Error fetching recent changes:', error);
-    return [];
-  }
+  const changesQuery = query(
+    collection(db, 'changeLog'),
+    orderBy('timestamp', 'desc'),
+    limit(limitCount)
+  );
+  const snapshot = await getDocs(changesQuery);
+  return snapshot.docs.map((row) => ({ ...row.data(), id: row.id }));
 };
 
 /**
@@ -108,9 +97,9 @@ const getActionColor = (action) => {
     'CREATE': 'text-green-600',
     'UPDATE': 'text-blue-600',
     'DELETE': 'text-red-600',
-    'IMPORT': 'text-baylor-gold',
+    'IMPORT': 'text-amber-900',
     'STANDARDIZE': 'text-yellow-600',
-    'MERGE': 'text-baylor-gold',
+    'MERGE': 'text-amber-900',
     'BULK_UPDATE': 'text-baylor-green',
     'BATCH_OPERATION': 'text-gray-600',
     'UPDATE_GROUPED': 'text-blue-500'
@@ -294,7 +283,8 @@ export const getChangeSummary = (changes) => {
 
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const weekStart = new Date(todayStart.getTime() - (7 * 24 * 60 * 60 * 1000));
+  const weekStart = new Date(todayStart);
+  weekStart.setDate(weekStart.getDate() - 6);
 
   changes.forEach(change => {
     const changeTime = new Date(change.timestamp);

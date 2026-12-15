@@ -1,5 +1,8 @@
 import { useState, useMemo, useEffect } from "react";
-import { Search, Download, Mail, Filter, X, ChevronDown, Loader2, Users, GraduationCap, Settings, Wifi, Save, Edit2, Trash2, FolderOpen, Play } from "lucide-react";
+import { Search, Filter, X, ChevronDown, Loader2, Users, GraduationCap, Settings, Wifi, Save, Edit2, Trash2, FolderOpen, Play } from "lucide-react";
+import RecipientPanel from "./email-lists/RecipientPanel";
+import { getStudentStatusForSemester } from "../../utils/studentWorkers";
+import { withTeachingAssignments } from "../../utils/teachingAssignments";
 import MultiSelectDropdown from "../MultiSelectDropdown";
 import FacultyContactCard from "../FacultyContactCard";
 import ConfirmDialog from "../shared/ConfirmDialog";
@@ -12,16 +15,14 @@ import useEmailListPresets from "../../hooks/useEmailListPresets";
 import { useTutorial } from "../../contexts/TutorialContext";
 import { HelpTooltip } from "../help/Tooltip";
 import { resolveOfficeDetails } from "../../utils/directoryUtils";
-import { buildCourseSectionKey } from "../../utils/courseUtils";
 import {
   createDefaultDirectoryFilters,
   createDefaultStudentFilters,
-  filterSchedulesBySelectedTerm,
 } from "./email-lists/filters";
 import {
   buildDirectoryCsv,
   buildGmailEmailFormat,
-  buildOutlookEmailFormat,
+  getRecipientSelection,
   buildStudentWorkersCsv,
 } from "./email-lists/export-utils";
 import {
@@ -40,9 +41,11 @@ const EmailLists = ({ embedded = false }) => {
   const {
     facultyData = [],
     staffData = [],
+    directoryData,
     studentData = [],
     scheduleData = [],
     selectedSemester,
+    selectedSemesterMeta,
     spacesByKey,
     loadPrograms,
   } = useData();
@@ -74,6 +77,7 @@ const EmailLists = ({ embedded = false }) => {
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [editingPreset, setEditingPreset] = useState(null); // null for create, preset object for edit
   const [presetName, setPresetName] = useState("");
+  const [presetMembers, setPresetMembers] = useState([]);
   const [presetSaving, setPresetSaving] = useState(false);
   const [selectedPresetId, setSelectedPresetId] = useState(""); // tracks which preset is loaded
   const [deletePresetConfirm, setDeletePresetConfirm] = useState({
@@ -85,6 +89,7 @@ const EmailLists = ({ embedded = false }) => {
   // Student Worker State
   const [activeTab, setActiveTab] = useState("faculty-staff"); // 'faculty-staff' | 'student-workers'
   const [selectedStudents, setSelectedStudents] = useState([]);
+  const [includeInactive, setIncludeInactive] = useState(false);
   const [studentSearchTerm, setStudentSearchTerm] = useState("");
   const [studentFilters, setStudentFilters] = useState(createDefaultStudentFilters);
   const [studentSortConfig, setStudentSortConfig] = useState({
@@ -113,6 +118,7 @@ const EmailLists = ({ embedded = false }) => {
     // Reset student filters too
     setStudentSearchTerm("");
     setSelectedStudents([]);
+    setIncludeInactive(false);
     setStudentFilters(createDefaultStudentFilters());
     // Reset other options
     setShowOnlyWithCourses(false);
@@ -126,60 +132,11 @@ const EmailLists = ({ embedded = false }) => {
 
   // Combine faculty and staff data, removing duplicates and calculating course counts
   const combinedDirectoryData = useMemo(() => {
-    const allPeople = [];
-    const termSchedules = filterSchedulesBySelectedTerm(scheduleData, selectedSemester);
-
-    // Add faculty data with role indicator and course count calculation
-    if (facultyData && Array.isArray(facultyData)) {
-      facultyData.forEach((person) => {
-        // Calculate course count for faculty
-        const facultyCourses = termSchedules.filter((schedule) => {
-          const scheduleInstructorIds = Array.isArray(schedule.instructorIds)
-            ? schedule.instructorIds
-            : [];
-          const primaryInstructorId =
-            schedule.instructorId || schedule.InstructorId || "";
-          const effectiveIds =
-            scheduleInstructorIds.length > 0
-              ? scheduleInstructorIds
-              : primaryInstructorId
-                ? [primaryInstructorId]
-                : [];
-          if (effectiveIds.length > 0) {
-            return effectiveIds.includes(person.id);
-          }
-          const fallbackNames = Array.isArray(schedule.instructorNames)
-            ? schedule.instructorNames
-            : [schedule.instructorName || schedule.Instructor || ""].filter(
-                Boolean,
-              );
-          return fallbackNames.includes(person.name);
-        });
-
-        const uniqueCourseKeys = new Set();
-        facultyCourses.forEach((schedule) => {
-          const key = buildCourseSectionKey(schedule);
-          if (!key) return;
-          uniqueCourseKeys.add(key);
-        });
-
-        allPeople.push({
-          ...person,
-          role: "Faculty",
-          roleType: "faculty",
-          courseCount: uniqueCourseKeys.size,
-          courses: facultyCourses.map((schedule) => ({
-            courseCode: schedule.courseCode || schedule.Course || "",
-            courseTitle: schedule.courseTitle || schedule["Course Title"] || "",
-            section: schedule.section || schedule.Section || "",
-            term: schedule.term || schedule.Term || "",
-            credits: schedule.credits || schedule.Credits || "",
-            level: schedule.courseLevel,
-            program: schedule.program,
-          })),
-        });
-      });
-    }
+    const allPeople = withTeachingAssignments(
+      facultyData, scheduleData, selectedSemester, directoryData,
+    ).map((person) => ({
+      ...person, role: "Faculty", roleType: "faculty",
+    }));
 
     // Add staff data with role indicator
     if (staffData && Array.isArray(staffData)) {
@@ -198,7 +155,7 @@ const EmailLists = ({ embedded = false }) => {
     const uniqueMap = new Map();
 
     allPeople.forEach((person) => {
-      const key = `${person.name?.toLowerCase()}-${(person.email || "no-email").toLowerCase()}`;
+      const key = person.id;
 
       if (!uniqueMap.has(key)) {
         uniqueMap.set(key, person);
@@ -235,7 +192,7 @@ const EmailLists = ({ embedded = false }) => {
     });
 
     return Array.from(uniqueMap.values());
-  }, [facultyData, staffData, scheduleData, selectedSemester]);
+  }, [facultyData, staffData, scheduleData, selectedSemester, directoryData]);
 
   // Process Student Data
   const processedStudentData = useMemo(() => {
@@ -273,18 +230,23 @@ const EmailLists = ({ embedded = false }) => {
 
       return {
         ...student,
+        employment: getStudentStatusForSemester(student, selectedSemesterMeta),
         buildings: Array.from(buildings),
         allJobTitles: Array.from(jobTitles),
       };
     });
-  }, [studentData]);
+  }, [studentData, selectedSemesterMeta]);
+
+  const eligibleStudents = useMemo(() =>
+    processedStudentData.filter((student) => includeInactive || student.employment.isActive),
+  [processedStudentData, includeInactive]);
 
   // Student Filter Options
   const studentFilterOptions = useMemo(() => {
     const buildings = new Set();
     const jobTitles = new Set();
 
-    processedStudentData.forEach((student) => {
+    eligibleStudents.forEach((student) => {
       student.buildings.forEach((b) => buildings.add(b));
       student.allJobTitles.forEach((t) => jobTitles.add(t));
     });
@@ -293,15 +255,15 @@ const EmailLists = ({ embedded = false }) => {
       buildings: Array.from(buildings).sort(),
       jobTitles: Array.from(jobTitles).sort(),
     };
-  }, [processedStudentData]);
+  }, [eligibleStudents]);
 
   // Filtered Student Data
   const filteredStudentData = useMemo(() => {
-    let filtered = [...processedStudentData];
+    let filtered = [...eligibleStudents];
 
     // Search
     if (studentSearchTerm) {
-      const term = studentSearchTerm.toLowerCase();
+      const term = studentSearchTerm.toLowerCase().trim();
       filtered = filtered.filter(
         (s) =>
           s.name?.toLowerCase().includes(term) ||
@@ -356,26 +318,11 @@ const EmailLists = ({ embedded = false }) => {
 
     return filtered;
   }, [
-    processedStudentData,
+    eligibleStudents,
     studentSearchTerm,
     studentFilters,
     studentSortConfig,
   ]);
-
-  // Student Selection Handlers
-  const handleSelectAllStudents = () => {
-    if (selectedStudents.length === filteredStudentData.length) {
-      setSelectedStudents([]);
-    } else {
-      setSelectedStudents(filteredStudentData.map((s) => s.id));
-    }
-  };
-
-  const handleSelectStudent = (id) => {
-    setSelectedStudents((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  };
 
   const handleStudentSort = (key) => {
     setStudentSortConfig((prev) => ({
@@ -389,6 +336,7 @@ const EmailLists = ({ embedded = false }) => {
 
   const clearStudentFilters = () => {
     setStudentFilters(createDefaultStudentFilters());
+    setIncludeInactive(false);
     setStudentSearchTerm("");
     setSelectedStudents([]);
   };
@@ -503,7 +451,7 @@ const EmailLists = ({ embedded = false }) => {
 
     // Search term filter
     if (searchTerm) {
-      const term = searchTerm.toLowerCase();
+      const term = searchTerm.toLowerCase().trim();
       filtered = filtered.filter(
         (person) =>
           person.name?.toLowerCase().includes(term) ||
@@ -638,62 +586,29 @@ const EmailLists = ({ embedded = false }) => {
     }));
   };
 
-  const handleSelectAll = () => {
-    if (selectedPeople.length === filteredData.length) {
-      setSelectedPeople([]);
-    } else {
-      setSelectedPeople(filteredData.map((p) => p.id));
+  const isStudentList = activeTab === "student-workers";
+  const selection = isStudentList
+    ? getRecipientSelection(eligibleStudents, filteredStudentData, selectedStudents)
+    : getRecipientSelection(combinedDirectoryData, filteredData, selectedPeople);
+  const setSelection = (ids) => {
+    if (isStudentList) setSelectedStudents(ids);
+    else {
+      setSelectedPresetId("");
+      setSelectedPeople(ids);
     }
   };
+  const handleSelectAll = () => setSelection(selection.toggled);
+  const handleSelectPerson = (id) => setSelection((previous) =>
+    previous.includes(id) ? previous.filter((value) => value !== id) : [...previous, id],
+  );
 
-  const handleSelectPerson = (personId) => {
-    setSelectedPeople((prev) =>
-      prev.includes(personId)
-        ? prev.filter((id) => id !== personId)
-        : [...prev, personId],
-    );
-  };
-
-  const getSelectedPeopleData = () => {
-    if (activeTab === "student-workers") {
-      return processedStudentData.filter((s) =>
-        selectedStudents.includes(s.id),
-      );
-    }
-    return combinedDirectoryData.filter((person) =>
-      selectedPeople.includes(person.id),
-    );
-  };
-
-  const generateEmailList = async (format) => {
-    const selectedData = getSelectedPeopleData();
-
-    if (selectedData.length === 0) {
-      showNotification(
-        "warning",
-        "Select People First",
-        "Select at least one person to generate an email list.",
-      );
-      return;
-    }
-
-    let emailString = "";
-
-    switch (format) {
-      case "outlook":
-        emailString = buildOutlookEmailFormat(selectedData);
-        break;
-      case "gmail":
-      default:
-        emailString = buildGmailEmailFormat(selectedData, outlookVersion);
-        break;
-    }
-
-    if (await copyToClipboard(emailString)) {
+  const generateEmailList = async (contacts) => {
+    const emailString = buildGmailEmailFormat(contacts, outlookVersion);
+    if (emailString && await copyToClipboard(emailString)) {
       showNotification(
         "success",
         "Email List Copied",
-        `Copied ${pluralize(selectedData.length, "contact")} to the clipboard.`,
+        "Copied " + pluralize(contacts.length, "address", "addresses") + " to the clipboard.",
       );
     }
   };
@@ -713,8 +628,7 @@ const EmailLists = ({ embedded = false }) => {
     }
   };
 
-  const downloadCSV = () => {
-    const peopleToExport = getSelectedPeopleData();
+  const downloadCSV = (peopleToExport) => {
     if (peopleToExport.length === 0) {
       showNotification(
         "warning",
@@ -757,6 +671,7 @@ const EmailLists = ({ embedded = false }) => {
   };
 
   const clearFilters = () => {
+    setShowOnlyWithCourses(false);
     setFilters(createDefaultDirectoryFilters());
     setSearchTerm("");
     setSelectedPeople([]);
@@ -764,34 +679,27 @@ const EmailLists = ({ embedded = false }) => {
   };
 
   // Preset management handlers
-  const handleOpenCreatePreset = () => {
-    if (selectedPeople.length === 0) {
-      showNotification(
-        "warning",
-        "Select People First",
-        "Select at least one person to create a preset.",
-      );
-      return;
-    }
+  const handleOpenCreatePreset = (rows) => {
     setEditingPreset(null);
     setPresetName("");
+    setPresetMembers(rows.map((person) => person.id));
     setShowPresetModal(true);
   };
 
   const handleOpenEditPreset = (preset) => {
     setEditingPreset(preset);
     setPresetName(preset.name);
-    // Load the preset's people into selection
-    setSelectedPeople(preset.personIds || []);
+    setPresetMembers(preset.personIds || []);
     setShowPresetModal(true);
   };
 
   const handleSavePreset = async () => {
+    if (presetSaving) return;
     if (!presetName.trim()) {
       showNotification("warning", "Name Required", "Enter a preset name.");
       return;
     }
-    if (selectedPeople.length === 0) {
+    if (presetMembers.length === 0) {
       showNotification(
         "warning",
         "Select People First",
@@ -803,10 +711,10 @@ const EmailLists = ({ embedded = false }) => {
     setPresetSaving(true);
     try {
       if (editingPreset) {
-        await updatePreset(editingPreset.id, presetName, selectedPeople);
+        await updatePreset(editingPreset.id, presetName, presetMembers);
         showNotification("success", "Preset Updated", `"${presetName}" was updated.`);
       } else {
-        await createPreset(presetName, selectedPeople);
+        await createPreset(presetName, presetMembers);
         showNotification("success", "Preset Created", `"${presetName}" was created.`);
       }
       setShowPresetModal(false);
@@ -857,6 +765,7 @@ const EmailLists = ({ embedded = false }) => {
   };
 
   const handleLoadPreset = (presetId) => {
+    setSelectedPresetId(presetId);
     if (!presetId) {
       setSelectedPeople([]);
       return;
@@ -864,16 +773,21 @@ const EmailLists = ({ embedded = false }) => {
     const preset = presets.find((p) => p.id === presetId);
     if (preset) {
       // Filter to only include IDs that still exist in combined data
-      const validIds = preset.personIds.filter((id) =>
+      const validIds = (preset.personIds || []).filter((id) =>
         combinedDirectoryData.some((person) => person.id === id),
       );
-      // Reset filters to ensure visibility.
-      setFilters(createDefaultDirectoryFilters());
+      // A preset may deliberately include adjuncts and non-teaching faculty.
+      const defaults = createDefaultDirectoryFilters();
+      if (combinedDirectoryData.some((person) => validIds.includes(person.id) && person.isAdjunct)) {
+        defaults.adjunct = "all";
+      }
+      setFilters(defaults);
+      setShowOnlyWithCourses(false);
       setSearchTerm("");
 
       setSelectedPeople(validIds);
 
-      if (validIds.length !== preset.personIds.length) {
+      if (validIds.length !== (preset.personIds?.length || 0)) {
         showNotification(
           "info",
           "Preset Loaded",
@@ -895,17 +809,18 @@ const EmailLists = ({ embedded = false }) => {
 
   // Count active filters
   const activeFilterCount = useMemo(() => {
-    let count = 0;
+    if (isStudentList) return [includeInactive, studentFilters.jobTitles.length, studentFilters.buildings.length].filter(Boolean).length;
+    let count = showOnlyWithCourses ? 1 : 0;
     if (filters.programs.length > 0) count++;
     if (filters.jobTitles.length > 0) count++;
     if (filters.buildings.length > 0) count++;
     if (filters.roleFilter !== "all") count++;
-    if (filters.adjunct !== "all") count++;
+    if (filters.adjunct !== "exclude") count++;
     if (filters.tenured !== "all") count++;
     if (filters.director !== "all") count++;
     if (filters.isRemote !== "all") count++;
     return count;
-  }, [filters]);
+  }, [filters, showOnlyWithCourses, isStudentList, studentFilters, includeInactive]);
 
   // Check if filters are at default values (adjuncts excluded)
   const isDefaultFilters = useMemo(() => {
@@ -918,19 +833,27 @@ const EmailLists = ({ embedded = false }) => {
       filters.tenured === "all" &&
       filters.director === "all" &&
       filters.isRemote === "all" &&
+      !showOnlyWithCourses &&
       searchTerm === ""
     );
-  }, [filters, searchTerm]);
+  }, [filters, searchTerm, showOnlyWithCourses]);
 
-  const isAllSelected =
-    selectedPeople.length === filteredData.length && filteredData.length > 0;
-  const isPartiallySelected =
-    selectedPeople.length > 0 && selectedPeople.length < filteredData.length;
+  const recipientPanel = (
+    <RecipientPanel
+      key={JSON.stringify([activeTab, selection.visible.map((person) => person.id), selection.hidden.map((person) => person.id)])}
+      selection={selection}
+      onCreatePreset={isStudentList ? undefined : handleOpenCreatePreset}
+      onCopy={generateEmailList}
+      onDownload={downloadCSV}
+      outlookVersion={outlookVersion}
+      setOutlookVersion={setOutlookVersion}
+    />
+  );
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-3">
             {embedded ? (
@@ -951,7 +874,7 @@ const EmailLists = ({ embedded = false }) => {
             email client
           </p>
         </div>
-        <div className="flex items-center space-x-4">
+        <div className="flex flex-wrap items-center gap-3">
           {/* Start Tutorial Button */}
           <button
             onClick={handleStartTutorial}
@@ -973,7 +896,8 @@ const EmailLists = ({ embedded = false }) => {
           <div className="flex items-center space-x-2">
             <Users className="w-5 h-5 text-gray-500" />
             <span className="text-sm text-gray-600">
-              {selectedPeople.length} of {filteredData.length} selected
+              {selection.visible.length} of {isStudentList ? filteredStudentData.length : filteredData.length} selected
+              {selection.hidden.length > 0 && " · " + selection.hidden.length + " hidden"}
             </span>
           </div>
         </div>
@@ -982,8 +906,9 @@ const EmailLists = ({ embedded = false }) => {
       {/* Tab Selectors */}
       <div data-tutorial="audience-tabs">
         <div className="border-b border-gray-200 mb-4">
-          <nav className="-mb-px flex space-x-8" aria-label="Tabs">
+          <nav className="-mb-px flex flex-wrap gap-x-4" aria-label="Email audiences">
             <button
+              aria-pressed={activeTab === "faculty-staff"}
               onClick={() => setActiveTab("faculty-staff")}
               className={`${
                 activeTab === "faculty-staff"
@@ -995,6 +920,7 @@ const EmailLists = ({ embedded = false }) => {
               Faculty & Staff
             </button>
             <button
+              aria-pressed={activeTab === "student-workers"}
               onClick={() => setActiveTab("student-workers")}
               className={`${
                 activeTab === "student-workers"
@@ -1019,9 +945,7 @@ const EmailLists = ({ embedded = false }) => {
                 !
               </div>
               <div className="text-sm text-amber-800">
-                <span className="font-medium">Note:</span> Adjunct faculty are
-                hidden by default. Uncheck "Exclude Adjuncts" below or use the
-                filters to include them.
+                Adjuncts are excluded.
               </div>
             </div>
           )}
@@ -1030,7 +954,7 @@ const EmailLists = ({ embedded = false }) => {
           <div className="bg-white rounded-lg border border-gray-200 p-4 space-y-4">
             <div className="flex flex-wrap items-center gap-4">
               {/* Search keeps a usable width; the controls wrap below it when space runs out. */}
-              <div className="relative min-w-[18rem] flex-1" data-tutorial="search-input">
+              <div className="relative min-w-[min(100%,18rem)] flex-1" data-tutorial="search-input">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                 <input
                   type="search"
@@ -1050,10 +974,8 @@ const EmailLists = ({ embedded = false }) => {
                 <FolderOpen className="w-4 h-4 text-gray-500" />
                 <SelectDropdown
                   value={selectedPresetId}
-                  onChange={(e) => {
-                    setSelectedPresetId(e.target.value);
-                    handleLoadPreset(e.target.value);
-                  }}
+                  aria-label="Load preset"
+                  onChange={(e) => handleLoadPreset(e.target.value)}
                   className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-baylor-green focus:border-baylor-green min-w-[180px]"
                 >
                   <option value="">Load preset…</option>
@@ -1069,22 +991,6 @@ const EmailLists = ({ embedded = false }) => {
                     ))
                   )}
                 </SelectDropdown>
-
-                {/* Save as Preset Button */}
-                <button
-                  onClick={handleOpenCreatePreset}
-                  disabled={selectedPeople.length === 0}
-                  className="flex items-center px-3 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  title={
-                    selectedPeople.length === 0
-                      ? "Select people first"
-                      : "Save selected people as preset"
-                  }
-                  data-tutorial="save-preset-btn"
-                >
-                  <Save className="w-4 h-4 mr-1" />
-                  Save Preset
-                </button>
               </div>
 
               {/* Exclude Adjuncts Toggle */}
@@ -1160,6 +1066,7 @@ const EmailLists = ({ embedded = false }) => {
                       />
                     </label>
                     <MultiSelectDropdown
+                      aria-label="Programs"
                       options={filterOptions.programs}
                       selected={filters.programs}
                       onChange={(selected) =>
@@ -1176,6 +1083,7 @@ const EmailLists = ({ embedded = false }) => {
                       Job Titles
                     </label>
                     <MultiSelectDropdown
+                      aria-label="Job titles"
                       options={filterOptions.jobTitles}
                       selected={filters.jobTitles}
                       onChange={(selected) =>
@@ -1192,6 +1100,7 @@ const EmailLists = ({ embedded = false }) => {
                       Buildings
                     </label>
                     <MultiSelectDropdown
+                      aria-label="Buildings"
                       options={filterOptions.buildings}
                       selected={filters.buildings}
                       onChange={(selected) =>
@@ -1212,6 +1121,7 @@ const EmailLists = ({ embedded = false }) => {
                       Role Type
                     </label>
                     <SelectDropdown
+                      aria-label="Role type"
                       value={filters.roleFilter}
                       onChange={(e) =>
                         setFilters((prev) => ({
@@ -1233,6 +1143,7 @@ const EmailLists = ({ embedded = false }) => {
                       Adjunct Status
                     </label>
                     <SelectDropdown
+                      aria-label="Adjunct status"
                       value={filters.adjunct}
                       onChange={(e) =>
                         setFilters((prev) => ({
@@ -1253,6 +1164,7 @@ const EmailLists = ({ embedded = false }) => {
                       Tenure Status
                     </label>
                     <SelectDropdown
+                      aria-label="Tenure status"
                       value={filters.tenured}
                       onChange={(e) =>
                         setFilters((prev) => ({
@@ -1273,6 +1185,7 @@ const EmailLists = ({ embedded = false }) => {
                       Director Role
                     </label>
                     <SelectDropdown
+                      aria-label="Director role"
                       value={filters.director}
                       onChange={(e) =>
                         setFilters((prev) => ({
@@ -1295,6 +1208,7 @@ const EmailLists = ({ embedded = false }) => {
                       Remote Status
                     </label>
                     <SelectDropdown
+                      aria-label="Remote status"
                       value={filters.isRemote}
                       onChange={(e) =>
                         setFilters((prev) => ({
@@ -1314,73 +1228,12 @@ const EmailLists = ({ embedded = false }) => {
             )}
           </div>
 
-          {/* Export Actions */}
-          <div className="bg-white rounded-lg border border-gray-200 p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-medium text-gray-900 flex items-center gap-2">
-                  Export Selected People
-                  <HelpTooltip
-                    content="Select people from the list below, then use these buttons to copy their emails or download a CSV file."
-                    position="right"
-                    variant="help"
-                  />
-                </h3>
-                <p className="text-sm text-gray-600 mt-1">
-                  Choose a format to export the selected contact email list
-                </p>
-              </div>
-
-              <div
-                className="flex items-center space-x-3"
-                data-tutorial="export-buttons"
-              >
-                <div
-                  className="hidden sm:flex items-center space-x-2"
-                  data-tutorial="outlook-version"
-                >
-                  <span className="text-sm text-gray-600 whitespace-nowrap">
-                    Outlook version:
-                  </span>
-                  <SelectDropdown
-                    value={outlookVersion}
-                    onChange={(e) => setOutlookVersion(e.target.value)}
-                    className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
-                  >
-                    <option value="new">New (comma)</option>
-                    <option value="old">Old (semicolon)</option>
-                  </SelectDropdown>
-                  <HelpTooltip
-                    content="New Outlook uses commas between emails. Older versions use semicolons. Choose based on your email client."
-                    position="left"
-                    variant="help"
-                  />
-                </div>
-                <button
-                  onClick={() => generateEmailList("gmail")}
-                  disabled={selectedPeople.length === 0}
-                  className="flex items-center px-4 py-2 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  <Mail className="w-4 h-4 mr-2" />
-                  Copy Emails
-                </button>
-
-                <button
-                  onClick={downloadCSV}
-                  disabled={selectedPeople.length === 0}
-                  className="flex items-center px-4 py-2 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  <Download className="w-4 h-4 mr-2" />
-                  Download CSV
-                </button>
-              </div>
-            </div>
-          </div>
+          {recipientPanel}
 
           {/* People List */}
           <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
             {/* Course count filter UI */}
-            <div className="px-4 py-3 border-b border-gray-200 bg-gray-50 flex items-center justify-between gap-4">
+            <div className="px-4 py-3 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-6">
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -1426,15 +1279,17 @@ const EmailLists = ({ embedded = false }) => {
                 <label className="flex items-center">
                   <input
                     type="checkbox"
-                    checked={isAllSelected}
+                    checked={selection.allVisible}
+                    disabled={!filteredData.length}
+                    aria-label="Select all visible people"
                     ref={(input) => {
-                      if (input) input.indeterminate = isPartiallySelected;
+                      if (input) input.indeterminate = selection.someVisible;
                     }}
                     onChange={handleSelectAll}
                     className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
                   />
                   <span className="ml-3 text-sm font-medium text-gray-700">
-                    Select All ({filteredData.length} people)
+                    Select All ({pluralize(filteredData.length, "person", "people")})
                   </span>
                   <HelpTooltip
                     content="Click to select/deselect all people in the current filtered list. Only selected people will be included in your email export."
@@ -1442,11 +1297,7 @@ const EmailLists = ({ embedded = false }) => {
                     variant="help"
                   />
                 </label>
-                {selectedPeople.length > 0 && (
-                  <span className="text-sm text-baylor-green font-medium">
-                    {selectedPeople.length} selected
-                  </span>
-                )}
+
               </div>
             </div>
 
@@ -1457,9 +1308,11 @@ const EmailLists = ({ embedded = false }) => {
                     <th scope="col" className="table-header-cell w-12">
                       <input
                         type="checkbox"
-                        checked={isAllSelected}
+                        checked={selection.allVisible}
+                        disabled={!filteredData.length}
+                        aria-label="Select all visible people"
                         ref={(input) => {
-                          if (input) input.indeterminate = isPartiallySelected;
+                          if (input) input.indeterminate = selection.someVisible;
                         }}
                         onChange={handleSelectAll}
                         className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
@@ -1491,6 +1344,7 @@ const EmailLists = ({ embedded = false }) => {
                       <td className="table-cell whitespace-nowrap">
                         <input
                           type="checkbox"
+                          aria-label={"Select " + (person.name || person.email)}
                           checked={selectedPeople.includes(person.id)}
                           onChange={() => handleSelectPerson(person.id)}
                           className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
@@ -1650,6 +1504,7 @@ const EmailLists = ({ embedded = false }) => {
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                 <input
                   type="text"
+                  aria-label="Search student workers"
                   placeholder="Search student workers…"
                   value={studentSearchTerm}
                   onChange={(e) => setStudentSearchTerm(e.target.value)}
@@ -1658,7 +1513,7 @@ const EmailLists = ({ embedded = false }) => {
               </div>
 
               {/* Clear Filters */}
-              {(studentFilters.buildings.length > 0 ||
+              {(includeInactive || selectedStudents.length > 0 || studentFilters.buildings.length > 0 ||
                 studentFilters.jobTitles.length > 0 ||
                 studentSearchTerm) && (
                 <button
@@ -1677,6 +1532,7 @@ const EmailLists = ({ embedded = false }) => {
                   Buildings
                 </label>
                 <MultiSelectDropdown
+                  aria-label="Student buildings"
                   options={studentFilterOptions.buildings}
                   selected={studentFilters.buildings}
                   onChange={(sel) =>
@@ -1695,6 +1551,7 @@ const EmailLists = ({ embedded = false }) => {
                   Job Titles
                 </label>
                 <MultiSelectDropdown
+                  aria-label="Student job titles"
                   options={studentFilterOptions.jobTitles}
                   selected={studentFilters.jobTitles}
                   onChange={(sel) =>
@@ -1709,51 +1566,21 @@ const EmailLists = ({ embedded = false }) => {
             </div>
           </div>
 
-          {/* Student Export Actions */}
-          <div className="bg-white rounded-lg border border-gray-200 p-4 flex justify-between items-center">
-            <div>
-              <h3 className="text-lg font-medium text-gray-900">
-                Export Students
-              </h3>
-              <p className="text-sm text-gray-600">
-                {selectedStudents.length} students selected
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="hidden sm:flex items-center space-x-2">
-                <span className="text-sm text-gray-600 whitespace-nowrap">
-                  Outlook version:
-                </span>
-                <SelectDropdown
-                  value={outlookVersion}
-                  onChange={(e) => setOutlookVersion(e.target.value)}
-                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
-                >
-                  <option value="new">New (comma)</option>
-                  <option value="old">Old (semicolon)</option>
-                </SelectDropdown>
-                <HelpTooltip
-                  content="New Outlook uses commas between emails. Older versions use semicolons. Choose based on your email client."
-                  position="left"
-                  variant="help"
-                />
-              </div>
-              <button
-                onClick={() => generateEmailList("gmail")}
-                disabled={selectedStudents.length === 0}
-                className="flex items-center px-4 py-2 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 disabled:opacity-50"
-              >
-                <Mail className="w-4 h-4 mr-2" /> Copy Emails
-              </button>
-              <button
-                onClick={downloadCSV}
-                disabled={selectedStudents.length === 0}
-                className="flex items-center px-4 py-2 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 disabled:opacity-50"
-              >
-                <Download className="w-4 h-4 mr-2" /> CSV
-              </button>
-            </div>
-          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={includeInactive}
+              onChange={(event) => {
+                setIncludeInactive(event.target.checked);
+                if (!event.target.checked) {
+                  const active = new Set(processedStudentData.filter((student) => student.employment.isActive).map((student) => student.id));
+                  setSelectedStudents((previous) => previous.filter((id) => active.has(id)));
+                }
+              }}
+            />
+            Include inactive, ended and upcoming workers
+          </label>
+          {recipientPanel}
 
           {/* Student List Table */}
           <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
@@ -1761,11 +1588,13 @@ const EmailLists = ({ embedded = false }) => {
             <div className="px-6 py-3 bg-gray-50 border-b border-gray-200 flex items-center">
               <input
                 type="checkbox"
-                checked={
-                  filteredStudentData.length > 0 &&
-                  selectedStudents.length === filteredStudentData.length
-                }
-                onChange={handleSelectAllStudents}
+                aria-label="Select all visible student workers"
+                checked={selection.allVisible}
+                disabled={!filteredStudentData.length}
+                ref={(input) => {
+                  if (input) input.indeterminate = selection.someVisible;
+                }}
+                onChange={handleSelectAll}
                 className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green mr-3"
               />
               <span className="text-sm font-medium text-gray-700">
@@ -1801,13 +1630,17 @@ const EmailLists = ({ embedded = false }) => {
                         <input
                           type="checkbox"
                           checked={selectedStudents.includes(student.id)}
-                          onChange={() => handleSelectStudent(student.id)}
+                          aria-label={"Select " + (student.name || student.email)}
+                          onChange={() => handleSelectPerson(student.id)}
                           className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
                         />
                       </td>
                       <td className="table-cell">
                         <div className="font-medium text-gray-900">
                           {student.name}
+                          {!student.employment.isActive && (
+                            <span className="ml-2 text-xs text-amber-900">{student.employment.status}</span>
+                          )}
                         </div>
                         <div className="text-sm text-gray-500">
                           {student.email}
@@ -1873,7 +1706,7 @@ const EmailLists = ({ embedded = false }) => {
               onClick={handleSavePreset}
               disabled={
                 !presetName.trim() ||
-                selectedPeople.length === 0 ||
+                presetMembers.length === 0 ||
                 presetSaving
               }
               className="px-4 py-2 text-sm bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
@@ -1913,32 +1746,31 @@ const EmailLists = ({ embedded = false }) => {
             autoFocus
           />
         </div>
-        <div className="bg-gray-50 rounded-lg p-3">
-          <p className="text-sm text-gray-600">
-            <span className="font-medium">{selectedPeople.length}</span>{" "}
-            {selectedPeople.length === 1 ? "person" : "people"} will be saved in
-            this preset
-          </p>
-          {selectedPeople.length > 0 && (
-            <div className="mt-2 max-h-32 overflow-y-auto">
-              <ul className="text-xs text-gray-500 space-y-0.5">
-                {combinedDirectoryData
-                  .filter((p) => selectedPeople.includes(p.id))
-                  .slice(0, 10)
-                  .map((p) => (
-                    <li key={p.id} className="truncate">
-                      • {p.name}
-                    </li>
-                  ))}
-                {selectedPeople.length > 10 && (
-                  <li className="text-gray-400 italic">
-                    ...and {selectedPeople.length - 10} more
-                  </li>
-                )}
-              </ul>
-            </div>
-          )}
-        </div>
+        <fieldset className="mt-3 rounded-lg bg-gray-50 p-3" disabled={presetSaving}>
+          <legend className="text-sm font-medium text-gray-800">
+            {pluralize(presetMembers.length, "person", "people")} in this shared preset
+          </legend>
+          <div className="max-h-48 space-y-2 overflow-y-auto">
+            {combinedDirectoryData
+              .filter((person) => editingPreset || presetMembers.includes(person.id))
+              .map((person) => (
+                <label key={person.id} className="flex items-center gap-2 text-sm">
+                  {editingPreset && (
+                    <input
+                      type="checkbox"
+                      checked={presetMembers.includes(person.id)}
+                      onChange={() => setPresetMembers((current) =>
+                        current.includes(person.id)
+                          ? current.filter((id) => id !== person.id)
+                          : [...current, person.id],
+                      )}
+                    />
+                  )}
+                  <span className="min-w-0 break-words">{person.name} · {person.email || "No email"}</span>
+                </label>
+              ))}
+          </div>
+        </fieldset>
       </Modal>
 
       <ConfirmDialog

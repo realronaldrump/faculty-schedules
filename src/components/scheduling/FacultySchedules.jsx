@@ -2,113 +2,39 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { Calendar, Clock, ChevronsUpDown, X, Eye, Info, Building, Users, GraduationCap } from "lucide-react";
 import FacultyContactCard from "../FacultyContactCard";
 import Modal from "../shared/Modal";
-import { parseTime, formatMinutesToTime, formatMinutesToLabel, formatTimeRange } from "../../utils/timeUtils";
-import { getLocationDisplay } from "../../utils/locationService";
-import { useData } from "../../contexts/DataContext";
-import { usePeople } from "../../contexts/PeopleContext";
-import { onActivateKey } from "../../utils/keyboard";
+import { formatMinutesToTime, formatMinutesToLabel, formatTimeRange } from "../../utils/timeUtils";
+import { comparisonGrid } from "./facultySchedule";
 
-const FacultySchedules = ({ embedded = false }) => {
-  const {
-    scheduleData = [],
-    facultyData = [],
-    allFacultyData = [],
-    loadPrograms,
-    programsLoaded,
-  } = useData();
-  const { loadPeople } = usePeople();
-  const [selectedFaculty, setSelectedFaculty] = useState([]);
-  const [selectedDays, setSelectedDays] = useState(["M", "T", "W", "R", "F"]);
+const FacultySchedules = ({
+  week, dayNames, selected: selectedFaculty, setSelected: setSelectedFaculty,
+  selectedDays, setSelectedDays, uniqueInstructors, uniquePrograms, programsLoaded,
+  getFacultyByProgram, showAdjuncts, toggleAdjuncts,
+}) => {
+  const { label, byId, sessions } = week;
   const [searchTerm, setSearchTerm] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [selectedFacultyForCard, setSelectedFacultyForCard] = useState(null);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [isProgramDropdownOpen, setIsProgramDropdownOpen] = useState(false);
   const [programSearchTerm, setProgramSearchTerm] = useState("");
-  const [showAdjuncts, setShowAdjuncts] = useState(true);
 
   const facultyDropdownRef = useRef(null);
   const programDropdownRef = useRef(null);
 
-  const dayNames = {
-    M: "Monday",
-    T: "Tuesday",
-    W: "Wednesday",
-    R: "Thursday",
-    F: "Friday",
-  };
-  const facultyLookupData = allFacultyData.length > 0 ? allFacultyData : facultyData;
-
-  useEffect(() => {
-    loadPeople();
-  }, [loadPeople]);
-
-  useEffect(() => {
-    if (!programsLoaded) {
-      loadPrograms();
-    }
-  }, [programsLoaded, loadPrograms]);
+  const { start: dayStart, end: dayEnd } = comparisonGrid(selectedFaculty, sessions, selectedDays);
 
   const handleDayToggle = (dayCode) => {
-    setSelectedDays((prev) =>
-      prev.includes(dayCode)
-        ? prev.filter((d) => d !== dayCode)
-        : [...prev, dayCode],
-    );
+    setSelectedDays(selectedDays.includes(dayCode)
+      ? selectedDays.filter((day) => day !== dayCode) : [...selectedDays, dayCode]);
   };
-
-  // Get unique instructors (filtered by adjunct preference)
-  const uniqueInstructors = useMemo(() => {
-    const names = new Set();
-    scheduleData.forEach((item) => {
-      const fallbackName = item.instructor
-        ? `${item.instructor.firstName || ""} ${item.instructor.lastName || ""}`.trim()
-        : item.Instructor || item.instructorName || "";
-      const list =
-        Array.isArray(item.instructorNames) && item.instructorNames.length > 0
-          ? item.instructorNames
-          : [fallbackName].filter(Boolean);
-      list.forEach((name) => {
-        if (name && name !== "Staff") names.add(name);
-      });
-    });
-    const instructorNames = Array.from(names);
-
-    // Filter out adjuncts if showAdjuncts is false
-    if (!showAdjuncts) {
-      return instructorNames
-        .filter((instructorName) => {
-          const faculty = facultyLookupData.find((f) => f.name === instructorName);
-          return faculty && !faculty.isAdjunct;
-        })
-        .sort();
-    }
-
-    return instructorNames.sort();
-  }, [scheduleData, facultyLookupData, showAdjuncts]);
 
   const filteredInstructors = useMemo(
     () =>
       uniqueInstructors.filter((instructor) =>
-        instructor.toLowerCase().includes(searchTerm.toLowerCase()),
+        label(instructor).toLowerCase().includes(searchTerm.toLowerCase()),
       ),
     [uniqueInstructors, searchTerm],
   );
-
-  // Get unique programs from faculty data (filtered by adjunct preference)
-  const uniquePrograms = useMemo(() => {
-    const programs = new Set();
-    facultyLookupData.forEach((faculty) => {
-      // Skip adjuncts if showAdjuncts is false
-      if (!showAdjuncts && faculty.isAdjunct) {
-        return;
-      }
-      if (faculty.program && faculty.program.name) {
-        programs.add(faculty.program.name);
-      }
-    });
-    return Array.from(programs).sort();
-  }, [facultyLookupData, showAdjuncts]);
 
   const filteredPrograms = useMemo(
     () =>
@@ -117,20 +43,6 @@ const FacultySchedules = ({ embedded = false }) => {
       ),
     [uniquePrograms, programSearchTerm],
   );
-
-  // Get faculty names by program (filtered by adjunct preference)
-  const getFacultyByProgram = (programName) => {
-    return facultyLookupData
-      .filter((faculty) => {
-        // Skip adjuncts if showAdjuncts is false
-        if (!showAdjuncts && faculty.isAdjunct) {
-          return false;
-        }
-        return faculty.program && faculty.program.name === programName;
-      })
-      .map((faculty) => faculty.name)
-      .filter((name) => uniqueInstructors.includes(name)); // Only include faculty with schedules
-  };
 
   // Handle adding all faculty from a program
   const handleAddProgramFaculty = (programName) => {
@@ -147,11 +59,6 @@ const FacultySchedules = ({ embedded = false }) => {
     setSelectedFaculty((prev) => [...prev, ...newFaculty]);
     setIsProgramDropdownOpen(false);
     setProgramSearchTerm("");
-
-    // Show a brief notification (you can replace this with your notification system)
-    console.log(
-      `Added ${newFaculty.length} faculty from ${programName} program`,
-    );
   };
 
   // Handle click outside to close dropdowns
@@ -177,102 +84,8 @@ const FacultySchedules = ({ embedded = false }) => {
     };
   }, []);
 
-  // Handle custom event for showing faculty card
-  useEffect(() => {
-    const handleShowFacultyCard = (event) => {
-      setSelectedFacultyForCard(event.detail);
-    };
-
-    window.addEventListener("showFacultyCard", handleShowFacultyCard);
-    return () => {
-      window.removeEventListener("showFacultyCard", handleShowFacultyCard);
-    };
-  }, []);
-
-  // Remove adjunct faculty from selected list when adjunct filter is disabled
-  useEffect(() => {
-    if (!showAdjuncts) {
-      const adjunctFaculty = selectedFaculty.filter((facultyName) => {
-        const faculty = facultyLookupData.find((f) => f.name === facultyName);
-        return faculty && faculty.isAdjunct;
-      });
-
-      if (adjunctFaculty.length > 0) {
-        setSelectedFaculty((prev) =>
-          prev.filter((name) => !adjunctFaculty.includes(name)),
-        );
-      }
-    }
-  }, [showAdjuncts, facultyLookupData, selectedFaculty]);
-
-  // Get schedule data for selected faculty
-  const getFacultyScheduleData = (facultyName, day) => {
-    const facultySchedule = scheduleData.filter((item) => {
-      const fallbackName = item.instructor
-        ? `${item.instructor.firstName || ""} ${item.instructor.lastName || ""}`.trim()
-        : item.Instructor || item.instructorName || "";
-      const instructorNames =
-        Array.isArray(item.instructorNames) && item.instructorNames.length > 0
-          ? item.instructorNames
-          : [fallbackName].filter(Boolean);
-      const matchesInstructor = instructorNames.includes(facultyName);
-
-      if (item.meetingPatterns) {
-        return (
-          matchesInstructor &&
-          item.meetingPatterns.some((pattern) => pattern.day === day)
-        );
-      }
-
-      return matchesInstructor && item.Day === day;
-    });
-
-    const courses = facultySchedule
-      .flatMap((item) => {
-        if (item.meetingPatterns) {
-          return item.meetingPatterns
-            .filter((pattern) => pattern.day === day)
-            .map((pattern) => ({
-              id: `${item.id}-${pattern.day}`,
-              start: parseTime(pattern.startTime),
-              end: parseTime(pattern.endTime),
-              course: item.courseCode || item.Course,
-              title: item.courseTitle || item["Course Title"],
-              room: getLocationDisplay(item) || item.Room || "",
-              section: item.section || item.Section,
-              credits: item.credits || item.Credits,
-              term: item.term || item.Term,
-              rawData: item,
-            }));
-        }
-
-        return [
-          {
-            id:
-              item.id ||
-              `${item.Course}-${item["Start Time"]}-${item["End Time"]}`,
-            start: parseTime(item["Start Time"]),
-            end: parseTime(item["End Time"]),
-            course: item.Course,
-            title: item["Course Title"],
-            room: getLocationDisplay(item) || item.Room || "",
-            section: item.Section,
-            credits: item.Credits,
-            term: item.Term,
-            rawData: item,
-          },
-        ];
-      })
-      .filter((course) => course.start !== null && course.end !== null)
-      .sort((a, b) => a.start - b.start);
-
-    return courses;
-  };
-
   // Timeline View for a single day
-  const DayTimelineView = ({ dayCode }) => {
-    const dayStart = 8 * 60;
-    const dayEnd = 18 * 60;
+  const renderDay = (dayCode) => {
     const totalMinutes = dayEnd - dayStart;
     const timeLabels = Array.from(
       { length: (dayEnd - dayStart) / 60 + 1 },
@@ -280,12 +93,12 @@ const FacultySchedules = ({ embedded = false }) => {
     );
 
     return (
-      <div className="mt-6">
+      <div className="mt-6" key={dayCode}>
         <h2 className="text-xl font-serif font-semibold text-baylor-green mb-4">
           {dayNames[dayCode]}
         </h2>
         <div className="overflow-x-auto bg-white rounded-lg border border-gray-200">
-          <div className="relative min-w-[800px]">
+          <div className="relative" style={{ minWidth: Math.max(860, totalMinutes + 192) }}>
             <div className="flex sticky top-0 bg-white z-10 border-b-2 border-baylor-green">
               <div className="w-48 flex-shrink-0 font-serif font-semibold p-3 text-baylor-green border-r border-gray-200">
                 Faculty Member
@@ -304,19 +117,25 @@ const FacultySchedules = ({ embedded = false }) => {
             </div>
 
             {selectedFaculty.map((facultyName) => {
-              const courses = getFacultyScheduleData(facultyName, dayCode);
+              const courses = sessions.get(facultyName)?.[dayCode] || [];
+              const laneEnds = [];
+              const placements = courses.map(({ start, end }) => {
+                const open = laneEnds.findIndex((time) => time <= start);
+                const lane = open === -1 ? laneEnds.length : open;
+                laneEnds[lane] = end;
+                return lane;
+              });
 
               return (
                 <div
                   key={facultyName}
                   className="flex border-b border-gray-100 hover:bg-gray-50/50"
                 >
-                  <div className="w-48 flex-shrink-0 p-4 border-r border-gray-200 bg-gray-50/30">
+                  <div className="w-48 flex-shrink-0 break-words p-4 border-r border-gray-200 bg-gray-50/30">
                     <button
+                      disabled={!byId.has(facultyName)}
                       onClick={() => {
-                        const faculty = facultyLookupData.find(
-                          (f) => f.name === facultyName,
-                        );
+                        const faculty = byId.get(facultyName);
                         if (faculty) {
                           setSelectedFacultyForCard(faculty);
                           setSelectedCourse(null); // Close course modal if open
@@ -324,9 +143,10 @@ const FacultySchedules = ({ embedded = false }) => {
                       }}
                       className="font-semibold text-baylor-green hover:underline text-left"
                     >
-                      {facultyName}
+                      {label(facultyName)}
                     </button>
                     <button
+                      aria-label={`Remove ${label(facultyName)} from comparison`}
                       onClick={() =>
                         setSelectedFaculty((prev) =>
                           prev.filter((f) => f !== facultyName),
@@ -338,8 +158,8 @@ const FacultySchedules = ({ embedded = false }) => {
                     </button>
                   </div>
 
-                  <div className="flex-grow relative h-20">
-                    {courses.map((course) => {
+                  <div className="flex-grow relative" style={{ minHeight: Math.max(1, laneEnds.length) * 80 }}>
+                    {courses.map((course, index) => {
                       const left = Math.max(
                         0,
                         ((course.start - dayStart) / totalMinutes) * 100,
@@ -351,26 +171,21 @@ const FacultySchedules = ({ embedded = false }) => {
                         return null;
 
                       return (
-                        <div
+                        <button
+                          type="button"
                           key={course.id}
                           style={{
                             position: "absolute",
                             left: `${left}%`,
                             width: `${width}%`,
-                            top: "8px",
-                            bottom: "8px",
+                            top: placements[index] * 80 + 8,
+                            height: "64px",
                           }}
                           className="px-2 py-1 overflow-hidden text-left text-white text-xs rounded-md bg-baylor-green hover:bg-baylor-gold hover:text-baylor-green shadow-sm transition-all cursor-pointer"
                           onClick={() => {
                             setSelectedCourse({ ...course, facultyName });
                             setSelectedFacultyForCard(null); // Close faculty card if open
                           }}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={onActivateKey(() => {
-                            setSelectedCourse({ ...course, facultyName });
-                            setSelectedFacultyForCard(null);
-                          })}
                           title={`${course.course} - ${course.title}\n${formatTimeRange(course.start, course.end)}\nRoom: ${course.room}`}
                         >
                           <div className="font-bold truncate">
@@ -383,7 +198,7 @@ const FacultySchedules = ({ embedded = false }) => {
                             {formatMinutesToTime(course.start)} -{" "}
                             {formatMinutesToTime(course.end)}
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
 
@@ -402,29 +217,19 @@ const FacultySchedules = ({ embedded = false }) => {
     );
   };
 
-  const CourseDetailModal = ({ course, facultyData, onClose }) => {
+  const CourseDetailModal = ({ course, onClose }) => {
     if (!course) return null;
 
     const { rawData, facultyName } = course;
-    const faculty = facultyData.find((f) => f.name === facultyName);
-
-    const header = (
-      <div>
-        <p className="text-sm font-semibold text-baylor-green tracking-wider uppercase">
-          {course.course}
-        </p>
-        <h2 className="text-2xl font-bold font-serif text-gray-900 mt-1">
-          {course.title}
-        </h2>
-      </div>
-    );
+    const faculty = byId.get(facultyName);
 
     return (
       <Modal
         isOpen={!!course}
         onClose={onClose}
         size="md"
-        title={header}
+        title={course.course || "Course"}
+        subtitle={course.title}
         bodyClassName="modal-body"
       >
         <div className="space-y-4 text-gray-700">
@@ -432,7 +237,7 @@ const FacultySchedules = ({ embedded = false }) => {
               <Users size={20} className="text-gray-400 mr-4" />
               <div>
                 <p className="font-semibold">Credits</p>
-                <p>{rawData.credits} credit hours</p>
+                <p>{rawData.Credits ?? rawData.credits ?? "—"}</p>
               </div>
             </div>
             <div className="flex items-center">
@@ -469,13 +274,7 @@ const FacultySchedules = ({ embedded = false }) => {
                 <button
                   onClick={() => {
                     onClose();
-                    // Trigger showing the faculty contact card
-                    setTimeout(() => {
-                      const event = new CustomEvent("showFacultyCard", {
-                        detail: faculty,
-                      });
-                      window.dispatchEvent(event);
-                    }, 100);
+                    setSelectedFacultyForCard(faculty);
                   }}
                   className="text-sm text-baylor-green hover:text-baylor-gold font-medium flex items-center gap-1"
                 >
@@ -483,7 +282,7 @@ const FacultySchedules = ({ embedded = false }) => {
                   <Eye size={16} />
                 </button>
               </div>
-              <p className="mt-2 text-gray-700">{facultyName}</p>
+              <p className="mt-2 text-gray-700">{label(facultyName)}</p>
               {faculty.email && (
                 <p className="text-sm text-gray-600 mt-1">{faculty.email}</p>
               )}
@@ -495,21 +294,6 @@ const FacultySchedules = ({ embedded = false }) => {
 
   return (
     <div className="space-y-6">
-      <div>
-        {embedded ? (
-          <h2 className="text-xl font-semibold text-gray-900 mb-1">
-            Faculty Schedules
-          </h2>
-        ) : (
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">
-            Faculty Schedules
-          </h1>
-        )}
-        <p className="text-gray-600">
-          Compare schedules across faculty members
-        </p>
-      </div>
-
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div>
@@ -519,6 +303,7 @@ const FacultySchedules = ({ embedded = false }) => {
             <div className="relative" ref={facultyDropdownRef}>
               <button
                 data-tutorial="faculty-search"
+                aria-expanded={isDropdownOpen}
                 onClick={() => setIsDropdownOpen(!isDropdownOpen)}
                 className="app-dropdown-trigger"
               >
@@ -531,7 +316,7 @@ const FacultySchedules = ({ embedded = false }) => {
                   <div className="p-2 border-b border-gray-200">
                     <input
                       type="text"
-                      placeholder="Search faculty…"
+                      aria-label="Search faculty" placeholder="Search faculty…"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       autoFocus
@@ -568,7 +353,7 @@ const FacultySchedules = ({ embedded = false }) => {
                             }}
                             className="app-dropdown-option"
                           >
-                            {instructor}
+                            {label(instructor)}
                           </button>
                         ))
                     )}
@@ -584,6 +369,7 @@ const FacultySchedules = ({ embedded = false }) => {
             </label>
             <div className="relative" ref={programDropdownRef}>
               <button
+                aria-expanded={isProgramDropdownOpen}
                 onClick={() => setIsProgramDropdownOpen(!isProgramDropdownOpen)}
                 className="app-dropdown-trigger"
               >
@@ -596,7 +382,7 @@ const FacultySchedules = ({ embedded = false }) => {
                   <div className="p-2 border-b border-gray-200">
                     <input
                       type="text"
-                      placeholder="Search programs…"
+                      aria-label="Search programs" placeholder="Search programs…"
                       value={programSearchTerm}
                       onChange={(e) => setProgramSearchTerm(e.target.value)}
                       className="app-dropdown-search"
@@ -657,11 +443,12 @@ const FacultySchedules = ({ embedded = false }) => {
             </label>
             <div
               data-tutorial="day-toggles"
-              className="flex items-center gap-1 bg-gray-100 p-1 rounded-lg"
+              className="flex flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-lg"
             >
               {Object.entries(dayNames).map(([dayCode, dayName]) => (
                 <button
                   key={dayCode}
+                  aria-pressed={selectedDays.includes(dayCode)}
                   onClick={() => handleDayToggle(dayCode)}
                   className={`px-3 py-2 text-sm font-medium rounded-md transition-colors flex-1 ${
                     selectedDays.includes(dayCode)
@@ -683,12 +470,12 @@ const FacultySchedules = ({ embedded = false }) => {
               <label className="text-sm font-medium text-gray-700">
                 Include Adjunct Faculty
               </label>
-              <p className="text-xs text-gray-500 mt-1">
-                Toggle to show/hide adjunct faculty members
-              </p>
+
             </div>
             <button
-              onClick={() => setShowAdjuncts(!showAdjuncts)}
+              onClick={toggleAdjuncts}
+              aria-label="Include Adjunct Faculty"
+              aria-pressed={showAdjuncts}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-baylor-green focus:ring-offset-2 ${
                 showAdjuncts ? "bg-baylor-green" : "bg-gray-200"
               }`}
@@ -725,7 +512,7 @@ const FacultySchedules = ({ embedded = false }) => {
               {showAdjuncts &&
                 (() => {
                   const adjunctCount = selectedFaculty.filter((name) => {
-                    const faculty = facultyLookupData.find((f) => f.name === name);
+                    const faculty = byId.get(name);
                     return faculty && faculty.isAdjunct;
                   }).length;
                   return adjunctCount > 0 ? (
@@ -738,7 +525,7 @@ const FacultySchedules = ({ embedded = false }) => {
             </div>
             <div className="flex items-center space-x-2 flex-wrap">
               {selectedFaculty.map((facultyName) => {
-                const faculty = facultyLookupData.find((f) => f.name === facultyName);
+                const faculty = byId.get(facultyName);
                 const programName = faculty?.program?.name;
                 const isAdjunct = faculty?.isAdjunct;
 
@@ -751,7 +538,7 @@ const FacultySchedules = ({ embedded = false }) => {
                         : "bg-baylor-green/10 text-baylor-green"
                     }`}
                   >
-                    <span>{facultyName}</span>
+                    <span className="break-all">{label(facultyName)}</span>
                     {programName && (
                       <span className="ml-1 text-xs opacity-75">
                         ({programName})
@@ -763,6 +550,7 @@ const FacultySchedules = ({ embedded = false }) => {
                       </span>
                     )}
                     <button
+                      aria-label={`Remove ${label(facultyName)} from comparison`}
                       onClick={() =>
                         setSelectedFaculty((prev) =>
                           prev.filter((f) => f !== facultyName),
@@ -784,15 +572,13 @@ const FacultySchedules = ({ embedded = false }) => {
         {selectedFaculty.length > 0 ? (
           <div className="space-y-8">
             {selectedDays.length > 0 ? (
-              selectedDays
+              [...selectedDays]
                 .sort(
                   (a, b) =>
                     Object.keys(dayNames).indexOf(a) -
                     Object.keys(dayNames).indexOf(b),
                 )
-                .map((dayCode) => (
-                  <DayTimelineView key={dayCode} dayCode={dayCode} />
-                ))
+                .map(renderDay)
             ) : (
               <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
                 <Calendar className="w-16 h-16 text-gray-400 mx-auto mb-4" />
@@ -822,7 +608,6 @@ const FacultySchedules = ({ embedded = false }) => {
       {selectedCourse && (
         <CourseDetailModal
           course={selectedCourse}
-          facultyData={facultyLookupData}
           onClose={() => setSelectedCourse(null)}
         />
       )}

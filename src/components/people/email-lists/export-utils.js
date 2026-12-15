@@ -8,17 +8,43 @@ const rowsToCsv = (headers, rows) => {
   );
 };
 
-const getUniqueEmailContacts = (peopleData = []) => {
+export function previewEmailContacts(people = []) {
   const seen = new Set();
-  return peopleData.flatMap((person) => {
+  const contacts = [];
+  const duplicates = [];
+  const missing = [];
+  for (const person of people) {
     const email = String(person?.email || "").trim();
-    if (!email) return [];
     const key = email.toLowerCase();
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{ ...person, email }];
-  });
-};
+    if (!email) missing.push(person);
+    else if (seen.has(key)) duplicates.push(person);
+    else {
+      seen.add(key);
+      contacts.push({ ...person, email });
+    }
+  }
+  return { contacts, duplicates, missing };
+}
+
+export function getRecipientSelection(people, filtered, ids) {
+  const selectedIds = new Set(ids);
+  const visibleIds = new Set(filtered.map((person) => person.id));
+  const visible = filtered.filter((person) => selectedIds.has(person.id));
+  const hidden = people.filter((person) => selectedIds.has(person.id) && !visibleIds.has(person.id));
+  const allVisible = visible.length > 0 && visible.length === filtered.length;
+  return {
+    visible,
+    hidden,
+    allVisible,
+    someVisible: visible.length > 0 && !allVisible,
+    // Select All affects only the filtered rows. Keep choices from other
+    // searches, but exclude them from exports until explicitly included.
+    toggled: [
+      ...hidden.map((person) => person.id),
+      ...(allVisible ? [] : visibleIds),
+    ],
+  };
+}
 
 const quoteEmailDisplayName = (value) =>
   `"${String(value || "")
@@ -26,7 +52,7 @@ const quoteEmailDisplayName = (value) =>
     .replace(/"/g, '\\"')}"`;
 
 export const buildOutlookEmailFormat = (peopleData = []) => {
-  return getUniqueEmailContacts(peopleData)
+  return previewEmailContacts(peopleData).contacts
     .map((person) => {
       const name = String(person?.name || "").trim();
       return name ? `${quoteEmailDisplayName(name)} <${person.email}>` : person.email;
@@ -35,7 +61,7 @@ export const buildOutlookEmailFormat = (peopleData = []) => {
 };
 
 export const buildGmailEmailFormat = (peopleData = [], mode = "new") => {
-  const emails = getUniqueEmailContacts(peopleData).map((person) => person.email);
+  const emails = previewEmailContacts(peopleData).contacts.map((person) => person.email);
   const separator = mode === "old" ? "; " : ", ";
   return emails.join(separator);
 };

@@ -42,7 +42,7 @@ export const persistImportRunTracking = async (transaction) => {
       timestamp: now,
       ...entry,
     };
-    await batchWriter.add(null, (batch) => {
+    await batchWriter.add((batch) => {
       batch.set(doc(db, "importRowLineage", docId), payload, { merge: true });
     });
   }

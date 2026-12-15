@@ -7,9 +7,11 @@ import { usePeople } from "../../contexts/PeopleContext";
 import { buildOfficeBuildingData } from "../../utils/buildingDirectoryUtils";
 import { formatPhoneNumber, getPhoneHref } from "../../utils/directoryUtils";
 
+import { pluralize } from "../../utils/pluralize";
+import { onActivateKey } from "../../utils/keyboard";
 import SelectDropdown from "../SelectDropdown";
 const BuildingDirectory = ({ embedded = false }) => {
-  const { facultyData = [], staffData = [], spacesByKey } = useData();
+  const { facultyData = [], staffData = [], spacesByKey, loadPrograms } = useData();
   const { loadPeople } = usePeople();
   const [selectedPersonForCard, setSelectedPersonForCard] = useState(null);
   const [searchText, setSearchText] = useState("");
@@ -21,7 +23,8 @@ const BuildingDirectory = ({ embedded = false }) => {
 
   useEffect(() => {
     loadPeople();
-  }, [loadPeople]);
+    loadPrograms();
+  }, [loadPeople, loadPrograms]);
 
   // Combine and organize all people by building
   const buildingData = useMemo(() => {
@@ -42,7 +45,19 @@ const BuildingDirectory = ({ embedded = false }) => {
     spacesByKey,
   ]);
 
-  const buildingList = Object.keys(buildingData).sort();
+  const buildingList = Object.keys(buildingData);
+  if (selectedBuilding !== "all" && !buildingData[selectedBuilding]) {
+    buildingList.push(selectedBuilding);
+  }
+  buildingList.sort();
+
+  const clearFilters = () => {
+    setSearchText("");
+    setSelectedBuilding("all");
+    setShowFaculty(true);
+    setShowStaff(true);
+    setShowAdjuncts(true);
+  };
 
   // Filter buildings and people based on search and selected building
   const filteredData = useMemo(() => {
@@ -50,12 +65,13 @@ const BuildingDirectory = ({ embedded = false }) => {
 
     // Filter by selected building
     if (selectedBuilding !== "all") {
+      if (!buildingData[selectedBuilding]) return {};
       buildings = { [selectedBuilding]: buildingData[selectedBuilding] };
     }
 
     // Apply search filter
-    if (searchText) {
-      const searchLower = searchText.toLowerCase();
+    if (searchText.trim()) {
+      const searchLower = searchText.trim().toLowerCase();
       const filteredBuildings = {};
 
       Object.entries(buildings).forEach(([buildingName, building]) => {
@@ -72,6 +88,8 @@ const BuildingDirectory = ({ embedded = false }) => {
           filteredBuildings[buildingName] = {
             ...building,
             people: filteredPeople,
+            facultyCount: filteredPeople.filter((person) => person.roleType !== "staff").length,
+            staffCount: filteredPeople.filter((person) => person.roleType !== "faculty").length,
           };
         }
       });
@@ -93,10 +111,9 @@ const BuildingDirectory = ({ embedded = false }) => {
     setExpandedBuildings(newExpanded);
   };
 
-  const totalPeople = Object.values(filteredData).reduce(
-    (sum, building) => sum + building.people.length,
-    0,
-  );
+  const totalPeople = new Set(
+    Object.values(filteredData).flatMap((building) => building.people.map((person) => person.id)),
+  ).size;
   const totalBuildings = Object.keys(filteredData).length;
 
   return (
@@ -115,7 +132,7 @@ const BuildingDirectory = ({ embedded = false }) => {
         </div>
         <div className="text-right">
           <div className="text-sm text-gray-600">
-            {totalPeople} people across {totalBuildings} buildings
+            {pluralize(totalPeople, "person", "people")} across {pluralize(totalBuildings, "building")}
           </div>
         </div>
       </div>
@@ -127,6 +144,7 @@ const BuildingDirectory = ({ embedded = false }) => {
             <Search size={16} className="text-gray-400" />
             <input
               type="text"
+              aria-label="Search offices"
               placeholder="Search by name, email, title, room, or office…"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -138,6 +156,7 @@ const BuildingDirectory = ({ embedded = false }) => {
             <div className="flex items-center gap-2">
               <Filter size={16} className="text-gray-400" />
               <SelectDropdown
+                aria-label="Building"
                 value={selectedBuilding}
                 onChange={(e) => setSelectedBuilding(e.target.value)}
                 className="p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-baylor-green"
@@ -152,7 +171,7 @@ const BuildingDirectory = ({ embedded = false }) => {
             </div>
 
             {/* Role Toggles */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -200,6 +219,9 @@ const BuildingDirectory = ({ embedded = false }) => {
                 ? `No people found matching "${searchText}". Try adjusting your search or filters.`
                 : "No people found with the current filters. Try enabling more role types."}
             </p>
+            <button type="button" onClick={clearFilters} className="mt-3 btn-secondary">
+              Clear filters
+            </button>
           </div>
         ) : (
           Object.entries(filteredData)
@@ -224,9 +246,13 @@ const BuildingDirectory = ({ embedded = false }) => {
                   {/* Building Header */}
                   <div
                     className="p-4 cursor-pointer hover:bg-gray-50 transition-colors"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isExpanded}
+                    onKeyDown={onActivateKey(() => toggleBuildingExpansion(buildingName))}
                     onClick={() => toggleBuildingExpansion(buildingName)}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
                         {isExpanded ? (
                           <ChevronDown size={20} className="text-gray-400" />
@@ -239,7 +265,7 @@ const BuildingDirectory = ({ embedded = false }) => {
                             {buildingName}
                           </h2>
                           <p className="text-sm text-gray-600">
-                            {building.people.length} people
+                            {pluralize(building.people.length, "office assignment")}
                             {building.facultyCount > 0 &&
                               building.staffCount > 0 &&
                               ` • ${building.facultyCount} faculty, ${building.staffCount} staff`}
@@ -254,7 +280,7 @@ const BuildingDirectory = ({ embedded = false }) => {
                           </span>
                         )}
                         {building.staffCount > 0 && (
-                          <span className="bg-baylor-gold/20 text-baylor-gold px-2 py-1 rounded-full text-xs font-medium">
+                          <span className="bg-baylor-gold/20 text-amber-900 px-2 py-1 rounded-full text-xs font-medium">
                             {building.staffCount} Staff
                           </span>
                         )}

@@ -27,33 +27,33 @@ export const getValueByPath = (obj, path) => {
   }, obj);
 };
 
-export const createBatchWriter = ({ onFlush } = {}) => {
+export function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (typeof a.isEqual === "function") return a.isEqual(b);
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+// Lineage is supplemental. Operational records use createImportWriter, which
+// commits each batch together with its rollback information.
+export const createBatchWriter = () => {
   let batch = writeBatch(db);
   let opCount = 0;
-  const pendingChanges = new Set();
 
   const flush = async () => {
-    if (opCount === 0) return;
+    if (!opCount) return;
     await batch.commit();
-    pendingChanges.forEach((change) => {
-      change.applied = true;
-    });
-    pendingChanges.clear();
-    if (typeof onFlush === "function") {
-      await onFlush();
-    }
     batch = writeBatch(db);
     opCount = 0;
   };
 
-  const add = async (change, apply) => {
+  const add = async (apply) => {
     apply(batch);
     opCount += 1;
-    if (change) pendingChanges.add(change);
-    if (opCount >= MAX_BATCH_OPERATIONS) {
-      await flush();
-    }
+    if (opCount >= MAX_BATCH_OPERATIONS) await flush();
   };
-
   return { add, flush };
 };

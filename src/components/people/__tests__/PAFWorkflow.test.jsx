@@ -24,6 +24,7 @@ const defaultPeople = [
   },
 ];
 let peopleMock = defaultPeople;
+let additionalSchedules = [];
 
 vi.mock("firebase/firestore", () => ({
   doc: (...args) => docMock(...args),
@@ -49,6 +50,7 @@ vi.mock("../../../contexts/PeopleContext", () => ({
 vi.mock("../../../contexts/DataContext", () => ({
   useData: () => ({
     scheduleData: [
+      ...additionalSchedules,
       {
         id: "schedule-1",
         courseCode: "ADM 1300",
@@ -79,6 +81,7 @@ describe("PAFWorkflow", () => {
 
   beforeEach(() => {
     peopleMock = defaultPeople;
+    additionalSchedules = [];
     loadPeopleMock.mockReset();
     showNotificationMock.mockReset();
     updateDocMock.mockReset();
@@ -87,6 +90,22 @@ describe("PAFWorkflow", () => {
     docMock.mockReturnValue({ path: "people/adj-1" });
     logUpdateMock.mockReset();
     logUpdateMock.mockResolvedValue(undefined);
+  });
+
+  it("flags only ambiguous fallback names and skips canceled and namesake sections", () => {
+    peopleMock = [...defaultPeople, { ...defaultPeople[0], id: "other", isAdjunct: false }];
+    additionalSchedules = [
+      { id: "ambiguous", courseCode: "ABC 4321", instructorName: "Jane Doe" },
+      { id: "canceled", courseCode: "ABC 1371", instructorId: "adj-1", status: "Cancelled" },
+      { id: "namesake", courseCode: "ABC 3480", instructorId: "other", instructorName: "Jane Doe" },
+    ];
+    render(<PAFWorkflow />);
+    expect(screen.getByRole("status")).toHaveTextContent("ABC 4321");
+    fireEvent.click(screen.getByText("Doe, Jane"));
+    expect(screen.getByText("1 course this semester")).toBeVisible();
+    expect(screen.queryByText(/ABC 1371|ABC 3480/)).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: /Search adjuncts/ }), { target: { value: "ZZZ" } });
+    expect(screen.getByText("No adjuncts with courses match this search.")).toBeVisible();
   });
 
   it("saves Ignite # with a narrow people update payload", async () => {

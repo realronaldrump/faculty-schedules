@@ -22,18 +22,17 @@ import {
   normalizeBuildingName,
   getCanonicalBuildingList,
   getLocationDisplay,
+  splitMultiRoom,
 } from "../utils/locationService";
-import { formatTimeRange, toLocalISODate } from "../utils/timeUtils";
+import { parseTime, toLocalISODate } from "../utils/timeUtils";
 import { useData } from "../contexts/DataContext";
 import { usePeople } from "../contexts/PeopleContext";
 import { useAppConfig } from "../contexts/AppConfigContext";
 import { useSchedules } from "../contexts/ScheduleContext";
 import { parseTermDate } from "../utils/termUtils";
-import {
-  getStudentAssignments,
-  isAssignmentActiveOnDate,
-} from "../utils/studentWorkers";
-import { getActiveFacultyList } from "../utils/facultyFinderUtils";
+import { campusNow, dayCodeForDate, isMeetingInScope } from "../utils/scheduleMeetings";
+import { studentsOnDuty } from "./today/studentDuty";
+import { instructorIds, instructorNames, getActiveFacultyList } from "../utils/facultyFinderUtils";
 import { getFacultyLocationAtTime } from "../utils/facultyLocationUtils";
 import FacultyContactCard from "./FacultyContactCard";
 import FacultyExplorer from "./today/FacultyExplorer";
@@ -49,16 +48,17 @@ const LiveView = () => {
     facultyData = [],
     selectedSemester,
   } = useData();
-  const { loadPeople } = usePeople();
+  const { loadPeople, error: peopleError } = usePeople();
   const { buildingConfigVersion } = useAppConfig();
-  const { selectedTermMeta } = useSchedules();
+  const { selectedTermMeta, refreshSchedules, error: scheduleError, lastRefreshedAt } = useSchedules();
 
-  const [currentTime, setCurrentTime] = useState(new Date());
+  const [currentTime, setCurrentTime] = useState(() => campusNow());
   const [isNowMode, setIsNowMode] = useState(true);
   const [customDate, setCustomDate] = useState("");
   const [customTime, setCustomTime] = useState("");
   const [showAsOfPopover, setShowAsOfPopover] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [selectedBuilding, setSelectedBuilding] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -99,23 +99,31 @@ const LiveView = () => {
     loadPeople();
   }, [loadPeople]);
 
-  // Auto-refresh every 60 seconds (live mode only)
+  // Recalculate the current blocks every minute without re-reading the whole term.
   useEffect(() => {
     if (!isNowMode) return;
     const interval = setInterval(() => {
-      setCurrentTime(new Date());
+      setCurrentTime(campusNow());
     }, 60000);
     return () => clearInterval(interval);
   }, [isNowMode]);
 
-  // Manual refresh handler
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
+    if (isRefreshing) return;
     setIsRefreshing(true);
-    setCurrentTime(new Date());
-    setIsNowMode(true);
-    setCustomDate("");
-    setCustomTime("");
-    setTimeout(() => setIsRefreshing(false), 500);
+    setRefreshFailed(false);
+    try {
+      const [schedule, people] = await Promise.allSettled([
+        refreshSchedules(),
+        loadPeople({ force: true, throwOnError: true }),
+      ]);
+      setRefreshFailed(schedule.status === "rejected" || schedule.value === false || people.status === "rejected");
+      setCurrentTime(campusNow());
+    } catch {
+      setRefreshFailed(true);
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   useEffect(() => {
@@ -145,36 +153,6 @@ const LiveView = () => {
     setHighlightedIndex(-1);
   }, [searchQuery]);
 
-  // Get current day code (M, T, W, R, F)
-  const getCurrentDayCode = (date) => {
-    const dayMap = {
-      0: null,
-      1: "M",
-      2: "T",
-      3: "W",
-      4: "R",
-      5: "F",
-      6: null,
-    };
-    return dayMap[date.getDay()];
-  };
-
-  // Parse time string to minutes since midnight (slightly different format handling)
-  const parseTimeToMinutes = (timeStr) => {
-    if (!timeStr) return null;
-    const match = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-    if (!match) return null;
-
-    let hours = parseInt(match[1], 10);
-    const minutes = parseInt(match[2], 10);
-    const period = match[3]?.toUpperCase();
-
-    if (period === "PM" && hours !== 12) hours += 12;
-    if (period === "AM" && hours === 12) hours = 0;
-
-    return hours * 60 + minutes;
-  };
-
   // Effective "as of" time
   const asOfTime = useMemo(() => {
     if (isNowMode) return currentTime;
@@ -191,7 +169,7 @@ const LiveView = () => {
 
   // Get current time in minutes since midnight
   const currentMinutes = asOfTime.getHours() * 60 + asOfTime.getMinutes();
-  const currentDayCode = getCurrentDayCode(asOfTime);
+  const currentDayCode = dayCodeForDate(asOfTime);
 
   // getBuildingDisplay is imported from locationService
 
@@ -286,14 +264,14 @@ const LiveView = () => {
   }, [searchQuery, activeFaculty]);
 
   const selectedFacultyLocation = useMemo(() => {
-    if (!selectedFaculty) return null;
+    if (!selectedFaculty || !isWithinSemester) return null;
 
     return getFacultyLocationAtTime({
       faculty: selectedFaculty,
       scheduleData,
       asOfTime,
     });
-  }, [selectedFaculty, scheduleData, asOfTime]);
+  }, [selectedFaculty, scheduleData, asOfTime, isWithinSemester]);
 
   const handleTimeChange = useCallback((date, time) => {
     setIsNowMode(false);
@@ -303,7 +281,7 @@ const LiveView = () => {
 
   const handleNowClick = useCallback(() => {
     setIsNowMode(true);
-    setCurrentTime(new Date());
+    setCurrentTime(campusNow());
     setCustomDate("");
     setCustomTime("");
   }, []);
@@ -347,7 +325,7 @@ const LiveView = () => {
   const handleOpenStudentContactCard = useCallback((student) => {
     if (!student) return;
     setSelectedStudentForCard(student);
-    setSelectedStudentAssignments(getStudentAssignments(student));
+    setSelectedStudentAssignments(student.activeJobs);
   }, []);
 
   const handleCloseStudentContactCard = useCallback(() => {
@@ -387,7 +365,7 @@ const LiveView = () => {
     return scheduleData.filter((schedule) => {
       const term = schedule.Term || schedule.term || "";
       if (selectedSemester && term !== selectedSemester) return false;
-      if (!scheduleMeetsOnDay(schedule, currentDayCode)) return false;
+      if (!scheduleMeetsOnDay(schedule, currentDayCode) || !isMeetingInScope(schedule, asOfTime)) return false;
 
       const times = getScheduleTimes(schedule, currentDayCode);
       if (!times.startTime || !times.endTime) return false;
@@ -397,7 +375,7 @@ const LiveView = () => {
 
       return true;
     });
-  }, [scheduleData, selectedSemester, currentDayCode, isWithinSemester]);
+  }, [scheduleData, selectedSemester, currentDayCode, isWithinSemester, asOfTime]);
 
   // Get unique buildings for filter - use canonical list + any found in data
   const availableBuildings = useMemo(() => {
@@ -437,8 +415,8 @@ const LiveView = () => {
   const currentClasses = useMemo(() => {
     let classes = todaySchedules.filter((schedule) => {
       const times = getScheduleTimes(schedule, currentDayCode);
-      const start = parseTimeToMinutes(times.startTime);
-      const end = parseTimeToMinutes(times.endTime);
+      const start = parseTime(times.startTime);
+      const end = parseTime(times.endTime);
       if (start === null || end === null) return false;
       return currentMinutes >= start && currentMinutes < end;
     });
@@ -447,7 +425,7 @@ const LiveView = () => {
     if (selectedBuilding) {
       classes = classes.filter((s) => {
         const room = getScheduleRoom(s);
-        return getBuildingDisplay(room) === selectedBuilding;
+        return splitMultiRoom(room).some((label) => getBuildingDisplay(label) === selectedBuilding);
       });
     }
 
@@ -462,7 +440,7 @@ const LiveView = () => {
   const upcomingClasses = useMemo(() => {
     let classes = todaySchedules.filter((schedule) => {
       const times = getScheduleTimes(schedule, currentDayCode);
-      const start = parseTimeToMinutes(times.startTime);
+      const start = parseTime(times.startTime);
       if (start === null) return false;
       const diff = start - currentMinutes;
       return diff > 0 && diff <= 90;
@@ -471,7 +449,7 @@ const LiveView = () => {
     if (selectedBuilding) {
       classes = classes.filter((s) => {
         const room = getScheduleRoom(s);
-        return getBuildingDisplay(room) === selectedBuilding;
+        return splitMultiRoom(room).some((label) => getBuildingDisplay(label) === selectedBuilding);
       });
     }
 
@@ -479,104 +457,28 @@ const LiveView = () => {
       const timesA = getScheduleTimes(a, currentDayCode);
       const timesB = getScheduleTimes(b, currentDayCode);
       return (
-        (parseTimeToMinutes(timesA.startTime) || 0) -
-        (parseTimeToMinutes(timesB.startTime) || 0)
+        (parseTime(timesA.startTime) || 0) -
+        (parseTime(timesB.startTime) || 0)
       );
     });
   }, [todaySchedules, currentMinutes, currentDayCode, selectedBuilding]);
 
-  // Student workers on duty now with shift details
-  const studentsOnDutyNow = useMemo(() => {
-    if (!currentDayCode) return [];
-
-    const results = [];
-
-    studentData.forEach((student) => {
-      if (student.isActive === false) return;
-
-      // Check jobs array for current shift
-      const jobs = student.jobs || [];
-      for (const job of jobs) {
-        if (!isAssignmentActiveOnDate(job, student, asOfTime)) continue;
-        const schedule = job.weeklySchedule || [];
-        for (const shift of schedule) {
-          if (shift.day !== currentDayCode) continue;
-
-          const start = parseTimeToMinutes(shift.startTime || shift.start);
-          const end = parseTimeToMinutes(shift.endTime || shift.end);
-          if (
-            start !== null &&
-            end !== null &&
-            currentMinutes >= start &&
-            currentMinutes < end
-          ) {
-            const location = Array.isArray(job.location)
-              ? job.location[0]
-              : job.location || "";
-
-            // Filter by building if selected
-            if (selectedBuilding && location !== selectedBuilding) continue;
-
-            results.push({
-              ...student,
-              currentJob: {
-                title: job.jobTitle || "",
-                location,
-                shiftStart: start,
-                shiftEnd: end,
-                shiftTimeStr: formatTimeRange(start, end),
-              },
-            });
-            return; // Only add student once
-          }
-        }
-      }
-
-      // Legacy format
-      const weeklySchedule = student.weeklySchedule || [];
-      if (!isAssignmentActiveOnDate({}, student, asOfTime)) return;
-      for (const shift of weeklySchedule) {
-        if (shift.day !== currentDayCode) continue;
-
-        const start = parseTimeToMinutes(shift.startTime || shift.start);
-        const end = parseTimeToMinutes(shift.endTime || shift.end);
-        if (
-          start !== null &&
-          end !== null &&
-          currentMinutes >= start &&
-          currentMinutes < end
-        ) {
-          const location = student.primaryBuildings?.[0] || "";
-
-          if (selectedBuilding && location !== selectedBuilding) continue;
-
-          results.push({
-            ...student,
-            currentJob: {
-              title: "",
-              location,
-              shiftStart: start,
-              shiftEnd: end,
-              shiftTimeStr: formatTimeRange(start, end),
-            },
-          });
-          return;
-        }
-      }
-    });
-
-    return results;
-  }, [studentData, currentDayCode, currentMinutes, asOfTime, selectedBuilding]);
+  const studentsOnDutyNow = useMemo(
+    () => isWithinSemester ? studentsOnDuty(studentData, asOfTime, selectedBuilding) : [],
+    [studentData, asOfTime, selectedBuilding, isWithinSemester],
+  );
 
   // Real-time statistics (current, not daily)
   const liveStats = useMemo(() => {
     const uniqueInstructors = new Set(
-      currentClasses.map((s) => getInstructorName(s)).filter(Boolean),
+      currentClasses.flatMap((row) => instructorIds(row).length ? instructorIds(row) : instructorNames(row))
+        .filter((name) => name && !/^(tba|staff|unassigned)$/i.test(name)),
     );
     const uniqueRooms = new Set(
       currentClasses
-        .map((s) => getScheduleRoom(s))
-        .filter((r) => r && r.toLowerCase() !== "online"),
+        .flatMap((row) => splitMultiRoom(getScheduleRoom(row)))
+        .filter((r) => r && !/^(online|tba|no room needed|general assignment)/i.test(r))
+        .filter((r) => !selectedBuilding || getBuildingDisplay(r) === selectedBuilding),
     );
 
     return {
@@ -585,7 +487,7 @@ const LiveView = () => {
       roomsNow: uniqueRooms.size,
       studentsNow: studentsOnDutyNow.length,
     };
-  }, [currentClasses, studentsOnDutyNow]);
+  }, [currentClasses, studentsOnDutyNow, selectedBuilding]);
 
   const formatTime = (date) => {
     return date.toLocaleTimeString("en-US", {
@@ -614,7 +516,12 @@ const LiveView = () => {
             <div>
               <h1 className="text-2xl font-bold text-white">Today</h1>
               <p className="text-white/80 text-sm mt-1">
-                Live snapshot • {selectedSemester || "All semesters"}
+                {selectedSemester || "All semesters"} · Central time
+                {lastRefreshedAt && (
+                  <span role="status" className="block text-xs">
+                    Schedule refreshed {lastRefreshedAt.toLocaleTimeString("en-US", { timeZone: "America/Chicago" })}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -622,6 +529,7 @@ const LiveView = () => {
             <div className="relative" ref={asOfRef}>
               <button
                 data-tutorial="asof-control"
+                aria-expanded={showAsOfPopover}
                 onClick={() => setShowAsOfPopover((prev) => !prev)}
                 className="text-right"
                 title="Set as-of time"
@@ -660,6 +568,7 @@ const LiveView = () => {
                     <div className="flex items-center gap-2">
                       <Calendar className="w-4 h-4 text-gray-400" />
                       <input
+                        aria-label="As of date"
                         type="date"
                         value={asOfDateValue}
                         onChange={(e) =>
@@ -674,6 +583,7 @@ const LiveView = () => {
                     <div className="flex items-center gap-2">
                       <Clock className="w-4 h-4 text-gray-400" />
                       <input
+                        aria-label="As of time"
                         type="time"
                         value={asOfTimeValue}
                         onChange={(e) =>
@@ -697,7 +607,7 @@ const LiveView = () => {
                         Now
                       </button>
                       <span className="text-xs text-gray-500">
-                        {isNowMode ? "Auto-refreshing" : "Custom time"}
+                        {isNowMode ? "Live clock" : "Custom time"}
                       </span>
                     </div>
                   </div>
@@ -705,7 +615,10 @@ const LiveView = () => {
               )}
             </div>
             <button
-              onClick={handleRefresh}
+              onClick={isNowMode ? handleRefresh : handleNowClick}
+              disabled={isRefreshing}
+              aria-label={isNowMode ? "Refresh data" : "Back to now"}
+              aria-busy={isRefreshing}
               className={`p-2 bg-white/20 rounded-lg hover:bg-white/30 transition-all ${
                 isRefreshing ? "animate-spin" : ""
               }`}
@@ -725,6 +638,7 @@ const LiveView = () => {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                 <input
+                  aria-label="Search faculty by name"
                   ref={searchInputRef}
                   data-tutorial="faculty-finder"
                   type="text"
@@ -738,6 +652,7 @@ const LiveView = () => {
                 />
                 {searchQuery && (
                   <button
+                    aria-label="Clear faculty search"
                     onClick={() => setSearchQuery("")}
                     className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-100 rounded"
                   >
@@ -770,7 +685,7 @@ const LiveView = () => {
                         )}
                       </div>
                       {faculty.isAdjunct && (
-                        <span className="ml-auto text-xs text-gray-400">
+                        <span className="ml-auto text-xs text-gray-600">
                           Adjunct
                         </span>
                       )}
@@ -808,12 +723,18 @@ const LiveView = () => {
         </div>
       )}
 
+      {(peopleError || scheduleError || refreshFailed) && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 p-4 text-amber-950">
+          <span>Some data failed to load. Schedules and staffing may be incomplete.</span>
+          <button type="button" className="btn-secondary" onClick={handleRefresh} disabled={isRefreshing}>Retry</button>
+        </div>
+      )}
       {!isWithinSemester && (
         <div className="mb-4 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800 flex items-center gap-2">
           <Calendar className="w-4 h-4 flex-shrink-0" />
           <span>
             The selected date is outside the {selectedSemester} semester dates.
-            Schedule data may not be accurate.
+            Choose the matching semester to see its classes and shifts.
           </span>
         </div>
       )}
@@ -822,7 +743,7 @@ const LiveView = () => {
         <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-sm text-blue-800 flex items-center gap-2">
           <Calendar className="w-4 h-4 flex-shrink-0" />
           <span>
-            Weekend schedule view — use the As-of control to preview a weekday.
+            Weekend schedule. Only scheduled classes and shifts are shown.
           </span>
         </div>
       )}
@@ -834,6 +755,7 @@ const LiveView = () => {
           <span>Filter by building:</span>
         </div>
         <SelectDropdown
+          aria-label="Filter by building"
           value={selectedBuilding}
           onChange={(e) => setSelectedBuilding(e.target.value)}
           className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-baylor-green focus:border-baylor-green"
@@ -998,7 +920,7 @@ const LiveView = () => {
               <div className="space-y-3">
                 {upcomingClasses.slice(0, 10).map((cls, idx) => {
                   const times = getScheduleTimes(cls, currentDayCode);
-                  const startMins = parseTimeToMinutes(times.startTime);
+                  const startMins = parseTime(times.startTime);
                   const minsUntil = startMins - currentMinutes;
 
                   return (
@@ -1019,7 +941,7 @@ const LiveView = () => {
                         <div className="text-sm font-medium text-baylor-green">
                           {times.startTime}
                         </div>
-                        <div className="text-xs text-gray-400">
+                        <div className="text-xs text-gray-600">
                           in {minsUntil} min
                         </div>
                       </div>
@@ -1194,7 +1116,7 @@ const LiveView = () => {
               {isNowMode ? (
                 <>
                   <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-                  Live view • Updates every 60s
+                  Clock updates every minute
                 </>
               ) : (
                 <>

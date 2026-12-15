@@ -16,7 +16,7 @@ import {
 import { formatTermFromCode, formatTermLabel, sortTerms } from '../utils/termUtils';
 import { resolveOfficeLocations } from '../utils/spaceUtils';
 import { parseTime } from '../utils/timeUtils';
-import { formatPhoneNumber, getPhoneHref } from '../utils/directoryUtils';
+import { formatPhoneNumber, getPhoneHref, validateBaylorIdDraft } from '../utils/directoryUtils';
 const DAY_LABELS = Object.freeze({
     M: 'Monday',
     T: 'Tuesday',
@@ -190,6 +190,7 @@ const FacultyContactCard = ({
 
     const [externalSchedules, setExternalSchedules] = useState([]);
     const [isEditingBaylorId, setIsEditingBaylorId] = useState(false);
+    const [savedBaylorId, setSavedBaylorId] = useState(getBaylorIdValue(contactPerson));
     const [baylorIdValue, setBaylorIdValue] = useState(getBaylorIdValue(contactPerson));
     const [baylorIdError, setBaylorIdError] = useState('');
     const [savingBaylorId, setSavingBaylorId] = useState(false);
@@ -198,6 +199,7 @@ const FacultyContactCard = ({
 
     // Keep local value in sync when opening different people
     useEffect(() => {
+        setSavedBaylorId(getBaylorIdValue(contactPerson));
         setBaylorIdValue(getBaylorIdValue(contactPerson));
         setBaylorIdError('');
         setIsEditingBaylorId(false);
@@ -420,8 +422,7 @@ const FacultyContactCard = ({
 
     const validateBaylorId = (val) => {
         if (!val) return 'Enter a 9-digit Baylor ID. Use the Baylor IDs page to remove an assigned ID.';
-        if (!/^\d{9}$/.test(val)) return 'Baylor ID must be exactly 9 digits';
-        return '';
+        return validateBaylorIdDraft(val);
     };
 
     const copyBaylorId = async () => {
@@ -450,6 +451,7 @@ const FacultyContactCard = ({
         try {
             setSavingBaylorId(true);
             await handleBaylorIdUpdate(contactPerson.id, baylorIdValue);
+            setSavedBaylorId(baylorIdValue);
             setIsEditingBaylorId(false);
             setBaylorIdError('');
         } catch (e) {
@@ -650,15 +652,18 @@ const FacultyContactCard = ({
                                     <input
                                         value={baylorIdValue}
                                         onChange={(e) => {
-                                            const onlyDigits = e.target.value.replace(/\D/g, '').slice(0, 9);
-                                            setBaylorIdValue(onlyDigits);
-                                            if (baylorIdError) setBaylorIdError(validateBaylorId(onlyDigits));
+                                            const value = e.target.value.trim();
+                                            setBaylorIdValue(value);
+                                            setBaylorIdError(value.length > 9 || /\D/.test(value) ? validateBaylorId(value) : '');
                                         }}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter' && !savingBaylorId) saveBaylorId();
                                         }}
                                         placeholder="9 digits"
-                                        maxLength={9}
+                                        aria-label="Baylor ID"
+                                        aria-invalid={Boolean(baylorIdError)}
+                                        inputMode="numeric"
+                                        disabled={savingBaylorId}
                                         autoFocus
                                         className={`w-full px-3 py-2 border rounded-lg font-mono text-sm ${baylorIdError ? 'border-red-500 focus:border-red-500' : 'border-gray-300 focus:border-baylor-green'} focus:outline-none focus:ring-2 focus:ring-baylor-green/20`}
                                     />
@@ -671,7 +676,7 @@ const FacultyContactCard = ({
                                             {savingBaylorId ? 'Saving…' : 'Save'}
                                         </button>
                                         <button
-                                            onClick={() => { setIsEditingBaylorId(false); setBaylorIdValue(getBaylorIdValue(contactPerson)); setBaylorIdError(''); }}
+                                            onClick={() => { setIsEditingBaylorId(false); setBaylorIdValue(savedBaylorId); setBaylorIdError(''); }}
                                             disabled={savingBaylorId}
                                             className="px-3 py-1.5 text-xs border border-gray-300 rounded-md hover:bg-gray-100 text-gray-700"
                                         >
@@ -701,7 +706,7 @@ const FacultyContactCard = ({
                                 </div>
                             )}
                             {baylorIdError && (
-                                <div className="mt-1 text-xs text-red-600">{baylorIdError}</div>
+                                <div role="alert" className="mt-1 text-xs text-red-600">{baylorIdError}</div>
                             )}
                         </div>
                         {personType === 'student' && supervisorNames.length > 0 && (

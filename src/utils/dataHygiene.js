@@ -1012,6 +1012,8 @@ const ensureMissingRoomsFromSchedules = async ({
 
 const applyCrossListAutoLinkingForSchedules = async ({
   schedules = [],
+  touchedIds,
+  onLinksApplied,
   dryRun = false,
 } = {}) => {
   const report = {
@@ -1036,46 +1038,46 @@ const applyCrossListAutoLinkingForSchedules = async ({
     });
   });
 
+  // During import, only maintain groups connected to the imported sections.
+  // A full term refresh is a separate, explicitly confirmed support action.
+  const touchedGroups = new Set();
+  for (const schedule of schedules) {
+    if (!touchedIds?.has(schedule.id)) continue;
+    if (schedule.linkGroupId) touchedGroups.add(schedule.linkGroupId);
+    const desired = desiredGroupByScheduleId.get(schedule.id);
+    if (desired) touchedGroups.add(desired);
+  }
+  const updates = [];
   const batchWriter = dryRun ? null : createBatchWriter();
   const now = new Date().toISOString();
 
   for (const schedule of schedules) {
     const scheduleId = (schedule?.id || "").toString().trim();
     if (!scheduleId) continue;
-
-    const desiredGroupId = desiredGroupByScheduleId.get(scheduleId) || "";
-    const currentGroupId = (schedule?.linkGroupId || "").toString().trim();
-
-    if (desiredGroupId && currentGroupId !== desiredGroupId) {
-      if (!dryRun) {
-        await batchWriter.add((batch) => {
-          batch.update(doc(db, "schedules", scheduleId), {
-            linkGroupId: desiredGroupId,
-            updatedAt: now,
-          });
+    const desired = desiredGroupByScheduleId.get(scheduleId);
+    const current = schedule.linkGroupId;
+    if (touchedIds?.size && !touchedIds.has(scheduleId) &&
+        !touchedGroups.has(current) && !touchedGroups.has(desired)) continue;
+    // A reviewer may have explicitly linked these sections.
+    if (current && !String(current).startsWith("xlist_")) continue;
+    if (desired === current || (!desired && !current)) continue;
+    if (!dryRun) {
+      await batchWriter.add((batch) => {
+        batch.update(doc(db, "schedules", scheduleId), {
+          linkGroupId: desired || deleteField(),
+          updatedAt: now,
         });
-      }
-      report.schedulesUpdated += 1;
-      report.linkedScheduleIds.push(scheduleId);
-      continue;
+      });
+      updates.push({ id: scheduleId, before: current, after: desired, updatedAt: now });
     }
-
-    if (!desiredGroupId && currentGroupId && currentGroupId.startsWith("xlist_")) {
-      if (!dryRun) {
-        await batchWriter.add((batch) => {
-          batch.update(doc(db, "schedules", scheduleId), {
-            linkGroupId: deleteField(),
-            updatedAt: now,
-          });
-        });
-      }
-      report.schedulesUpdated += 1;
-      report.clearedScheduleIds.push(scheduleId);
-    }
+    report.schedulesUpdated += 1;
+    if (desired) report.linkedScheduleIds.push(scheduleId);
+    else report.clearedScheduleIds.push(scheduleId);
   }
 
   if (!dryRun) {
     await batchWriter.flush();
+    onLinksApplied?.(updates);
   }
   return report;
 };
@@ -1087,7 +1089,7 @@ const applyCrossListAutoLinkingForSchedules = async ({
  * 1) Create missing referenced rooms for touched schedules
  * 2) Repair schedule spaceIds / display names for touched schedules
  * 3) Normalize canonical room fields touched during repairs
- * 4) Merge high-confidence schedule duplicates in touched terms
+ * 4) Report high-confidence duplicates, merging only during explicit repairs
  * 5) Auto-link cross-listed schedules with deterministic linkGroupId
  */
 export const runPostImportCleanup = async ({
@@ -1096,6 +1098,8 @@ export const runPostImportCleanup = async ({
   touchedScheduleIds = [],
   transactionId = "",
   autoLinkCrossLists = true,
+  mergeScheduleDuplicates = true,
+  onLinksApplied,
   dryRun = false,
 } = {}) => {
   const codes = Array.isArray(termCodes)
@@ -1180,7 +1184,7 @@ export const runPostImportCleanup = async ({
     schedules = await fetchSchedulesForTermCodes(uniqueTermCodes);
   }
 
-  // 4) Merge high-confidence duplicates in touched terms
+  // 4) Imported sections must never delete a different section implicitly.
   const scheduleDecisions = await fetchDedupeDecisions("schedules");
   const linkedPairs = buildLinkedSchedulePairSet(schedules);
   const blockedPairs = new Set([...scheduleDecisions, ...linkedPairs]);
@@ -1198,7 +1202,7 @@ export const runPostImportCleanup = async ({
         kept: primary.id,
         removed: secondary.id,
       };
-      if (dryRun) {
+      if (dryRun || !mergeScheduleDuplicates) {
         report.scheduleDuplicatesWouldMerge += 1;
         report.duplicateMergeCandidates.push(mergePair);
       } else {
@@ -1221,6 +1225,8 @@ export const runPostImportCleanup = async ({
     try {
       report.crossListAutoLink = await applyCrossListAutoLinkingForSchedules({
         schedules,
+        touchedIds: touchedSet,
+        onLinksApplied,
         dryRun,
       });
     } catch (error) {

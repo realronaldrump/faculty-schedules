@@ -55,7 +55,6 @@ const PeopleHub = ({ initialTab }) => {
     <div className="space-y-6">
       <PageHeader
         title="People"
-        subtitle="Directory, email lists, and people-focused administration."
         className="mb-0"
       />
 

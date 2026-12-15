@@ -13,6 +13,7 @@ const navigateMock = vi.fn();
 const showNotificationMock = vi.fn();
 
 let mockActions;
+let isOwner;
 
 const createMockActions = () => ({
   activeStep: 1,
@@ -44,12 +45,9 @@ const createMockActions = () => ({
   locationApplyReport: null,
   isLoadingLocationPreview: false,
   isApplyingLocationMigration: false,
-  orphanTermFilter: "",
-  orphanScan: null,
-  orphanCleanupResult: null,
-  orphanTotal: 0,
-  isScanningOrphans: false,
-  isApplyingOrphanCleanup: false,
+  reviewTerm: "",
+  importReview: null,
+  isReviewingImports: false,
   baylorIdCleanupPreview: null,
   baylorIdCleanupReport: null,
   isLoadingBaylorIdCleanupPreview: false,
@@ -70,9 +68,8 @@ const createMockActions = () => ({
   runTermRepair: vi.fn(),
   loadLocationPreview: vi.fn(),
   applyLocationChanges: vi.fn(async () => {}),
-  setOrphanTermFilter: vi.fn(),
-  scanOrphans: vi.fn(),
-  applyOrphanCleanup: vi.fn(async () => {}),
+  setReviewTerm: vi.fn(),
+  reviewImports: vi.fn(),
   loadBaylorIdCleanupPreview: vi.fn(),
   applyBaylorIdCleanup: vi.fn(async () => {}),
 });
@@ -84,6 +81,10 @@ vi.mock("react-router-dom", async (importOriginal) => {
     useNavigate: () => navigateMock,
   };
 });
+
+vi.mock("../../../contexts/AuthContext", () => ({
+  useAuth: () => ({ isOwner }),
+}));
 
 vi.mock("../../../contexts/UIContext", () => ({
   useUI: () => ({ showNotification: showNotificationMock }),
@@ -110,6 +111,7 @@ describe("DataCleanupRepairsPage", () => {
     navigateMock.mockReset();
     showNotificationMock.mockReset();
     mockActions = createMockActions();
+    isOwner = true;
   });
   afterEach(() => {
     cleanup();
@@ -131,6 +133,26 @@ describe("DataCleanupRepairsPage", () => {
     expect(
       screen.queryByRole("heading", { name: /items that need your choice/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps support tools private while the routine check stays available", () => {
+    isOwner = false;
+    render(<DataCleanupRepairsPage />);
+    expect(mockActions.handleScan).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: /support tools/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the import review read-only even after checking a populated semester", () => {
+    mockActions.importReview = {
+      term: "Spring 2026", sections: 5, confirmedImports: 3, instructors: 2, spaces: 1,
+    };
+    render(<DataCleanupRepairsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /support tools/i }));
+    fireEvent.click(screen.getByRole("button", { name: /show support tools/i }));
+    expect(screen.getByText(/sections reviewed/i)).toBeInTheDocument();
+    expect(screen.getByText(/removal is disabled/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /remove checked items/i })).toBeDisabled();
+    expect(screen.queryByText(/unused classes/i)).not.toBeInTheDocument();
   });
 
   it("keeps support tools hidden until shown", () => {

@@ -34,7 +34,6 @@ const StudentWorkersHub = ({ initialTab }) => {
     <div className="space-y-6">
       <PageHeader
         title="Student Workers"
-        subtitle="Review schedules and payroll insights for student worker assignments."
         className="mb-0"
       />
 

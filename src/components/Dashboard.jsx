@@ -36,7 +36,7 @@ const SectionCard = ({ section, isOpen, onToggle, isFirst, isPinned, onNavigate,
               <h3 className="text-sm font-semibold text-gray-800">
                 {section.label}
               </h3>
-              <p className="mt-0.5 text-xs text-gray-400">
+              <p className="mt-0.5 text-xs text-gray-600">
                 {section.description}
               </p>
             </div>
@@ -64,7 +64,7 @@ const SectionCard = ({ section, isOpen, onToggle, isFirst, isPinned, onNavigate,
                       {item.label}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-sm text-gray-400 truncate">
+                  <p className="mt-0.5 text-sm text-gray-600 truncate">
                     {item.description}
                   </p>
                 </div>
@@ -134,7 +134,7 @@ const Dashboard = () => {
     return navigationItems
       .map((section) => {
         const items = (section.children || [])
-          .filter((child) => isItemVisible(child))
+          .filter((child) => isItemVisible(child) && !child.aliasOnly)
           .map((child) => ({
             ...child,
             icon: child.icon || section.icon,
@@ -154,6 +154,9 @@ const Dashboard = () => {
     const map = new Map();
     navigationItems.forEach((section) => {
       (section.children || []).forEach((child) => {
+        for (const tab of child.sidebarChildren || []) {
+          map.set(tab.id, {...tab, icon:tab.icon || child.icon, sectionLabel:child.label});
+        }
         map.set(child.id, {
           ...child,
           icon: child.icon || section.icon,
@@ -179,10 +182,12 @@ const Dashboard = () => {
     if (!query) return [];
 
     const allItems = navigationSections.flatMap((section) =>
-      section.items.map((item) => ({
-        ...item,
-        sectionLabel: section.label,
-      })),
+      section.items.flatMap(item => [
+        item,
+        ...(item.sidebarChildren || []).map(tab=>({
+          ...tab, icon:tab.icon || item.icon, sectionLabel:item.label,
+        })),
+      ]),
     );
 
     return allItems
@@ -191,11 +196,13 @@ const Dashboard = () => {
         const description = item.description?.toLowerCase() || "";
         const section = item.sectionLabel?.toLowerCase() || "";
         return (
+          (item.keywords || "").toLowerCase().includes(query) ||
           label.includes(query) ||
           description.includes(query) ||
           section.includes(query)
         );
       })
+      .sort((a,b)=>Number(b.label.toLowerCase()===query)-Number(a.label.toLowerCase()===query))
       .slice(0, 8);
   }, [navigationSections, searchQuery]);
 
@@ -275,7 +282,7 @@ const Dashboard = () => {
             </div>
             <div className="divide-y divide-gray-50">
               {searchResults.length === 0 ? (
-                <div className="px-5 py-8 text-sm text-gray-400 text-center">
+                <div className="px-5 py-8 text-sm text-gray-600 text-center">
                   No matches found. Try a different keyword or browse below.
                 </div>
               ) : (
@@ -299,11 +306,11 @@ const Dashboard = () => {
                             <span className="text-sm font-semibold text-gray-800">
                               {item.label}
                             </span>
-                            <span className="text-xs text-gray-300">
+                            <span className="text-xs text-gray-600">
                               {item.sectionLabel}
                             </span>
                           </div>
-                          <p className="mt-1 text-sm text-gray-400">
+                          <p className="mt-1 text-sm text-gray-600">
                             {item.description}
                           </p>
                         </div>
@@ -375,7 +382,7 @@ const Dashboard = () => {
       <section aria-label="Browse by section" className="space-y-4">
         <div className="flex items-center gap-3">
           <div className="h-px flex-1 bg-gray-200"></div>
-          <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider px-2">
+          <h2 className="text-xs font-semibold text-gray-600 uppercase tracking-wider px-2">
             Explore
           </h2>
           <div className="h-px flex-1 bg-gray-200"></div>

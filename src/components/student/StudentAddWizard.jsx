@@ -4,12 +4,8 @@ import JobCard from "./JobCard";
 import TimelineVisualization from "./TimelineVisualization";
 import StatusBadge, { getStudentStatus } from "./StatusBadge";
 import Modal from "../shared/Modal";
-import {
-  calculateWeeklyHoursFromSchedule,
-  isStudentJobEnded,
-  parseHourlyRate,
-  parseStudentWorkerDate,
-} from "../../utils/studentWorkers";
+import { parseStudentWorkerDate } from "../../utils/studentWorkers";
+import { payrollPreview } from "./payrollPreview";
 import { toLocalISODate } from "../../utils/timeUtils";
 import useStudentJobEditor from "../../hooks/useStudentJobEditor";
 import useStudentSave from "../../hooks/useStudentSave";
@@ -61,7 +57,7 @@ const StudentAddWizard = ({
   });
   const [errors, setErrors] = useState({});
   const {
-    editor, jobError, collectJobs, commitJob, startNewJob,
+    editor, draftJobs, jobError, collectJobs, commitJob, startNewJob,
     startEditingJob, changeDraft, cancelJob, removeJob,
   } = useStudentJobEditor(
     student.jobs,
@@ -175,25 +171,7 @@ const StudentAddWizard = ({
     saveStudent(candidate);
   };
 
-  // Totals cover current jobs only, matching the edit modal.
-  const currentJobs = student.jobs.filter((job) => !isStudentJobEnded(job));
-  const calculateTotalHours = () =>
-    currentJobs.reduce(
-      (total, job) => total + calculateWeeklyHoursFromSchedule(job.weeklySchedule),
-      0,
-    );
-  const calculateWeeklyPay = () =>
-    currentJobs.reduce(
-      (total, job) =>
-        total +
-        calculateWeeklyHoursFromSchedule(job.weeklySchedule) *
-          parseHourlyRate(job.hourlyRate),
-      0,
-    );
-
-  const formatCurrency = (value) => {
-    return `$${value.toFixed(2)}`;
-  };
+  const stats = payrollPreview(draftJobs);
 
   // Get current status
   const currentStatus = getStudentStatus(student);
@@ -439,15 +417,15 @@ const StudentAddWizard = ({
           <div className="grid grid-cols-2 gap-4 text-center">
             <div>
               <p className="text-2xl font-bold text-baylor-green">
-                {calculateTotalHours().toFixed(1)}
+                {stats.totalHours.toFixed(1)}
               </p>
               <p className="text-sm text-gray-600">Total Hours/Week</p>
             </div>
             <div>
               <p className="text-2xl font-bold text-baylor-green">
-                {formatCurrency(calculateWeeklyPay())}
+                {stats.weekly}
               </p>
-              <p className="text-sm text-gray-600">Est. Weekly Pay</p>
+              <p className="text-sm text-gray-600">{stats.incomplete ? "Known weekly pay" : "Est. Weekly Pay"}</p>
             </div>
           </div>
         </div>
@@ -528,7 +506,7 @@ const StudentAddWizard = ({
               >
                 <p className="font-medium">{job.jobTitle}</p>
                 <p className="text-gray-600">
-                  {resolveSupervisorLabel(job)} • ${job.hourlyRate || "0.00"}/hr
+                  {resolveSupervisorLabel(job)} • {stats.rows[idx].hourlyRateDisplay ? stats.rows[idx].hourlyRateDisplay + "/hr" : "Rate missing"}
                 </p>
                 <p className="text-gray-500 text-xs">
                   {job.weeklySchedule?.length || 0} schedule entries
@@ -549,31 +527,32 @@ const StudentAddWizard = ({
           <div className="grid grid-cols-2 gap-4 text-center">
             <div>
               <p className="text-xl font-bold text-baylor-green">
-                {calculateTotalHours().toFixed(1)} hrs
+                {stats.totalHours.toFixed(1)} hrs
               </p>
               <p className="text-xs text-gray-600">Weekly Hours</p>
             </div>
             <div>
               <p className="text-xl font-bold text-baylor-green">
-                {formatCurrency(calculateWeeklyPay())}
+                {stats.weekly}
               </p>
               <p className="text-xs text-gray-600">Weekly Pay</p>
             </div>
           </div>
           <p className="text-xs text-gray-500 mt-3 text-center">
-            Estimated monthly: {formatCurrency((calculateWeeklyPay() * 52) / 12)}
+            Estimated monthly pay {stats.monthly}
+            {stats.incomplete && <span className="block text-amber-900">Incomplete estimate. Jobs without hourly rates contribute hours only.</span>}
           </p>
         </div>
 
         {/* Warnings */}
-        {calculateTotalHours() > 20 && (
+        {stats.totalHours > 20 && (
           <div className="flex items-start gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
             <AlertCircle
               size={18}
               className="text-amber-600 flex-shrink-0 mt-0.5"
             />
             <p className="text-sm text-amber-800">
-              This student is scheduled for {calculateTotalHours().toFixed(1)}{" "}
+              This student is scheduled for {stats.totalHours.toFixed(1)}{" "}
               hours/week. Verify this is within university guidelines.
             </p>
           </div>
@@ -606,6 +585,7 @@ const StudentAddWizard = ({
           </div>
           <button
             onClick={onCancel}
+            aria-label="Close wizard"
             className="text-gray-400 hover:text-gray-600"
           >
             <X size={24} />
@@ -619,7 +599,7 @@ const StudentAddWizard = ({
             <div>
               <p className="text-sm font-medium text-amber-800">Tutorial Mode</p>
               <p className="text-xs text-amber-700">
-                This is a test entry that will be automatically deleted when the tutorial ends.
+                Practice only. Nothing you enter is added to the directory.
               </p>
             </div>
           </div>

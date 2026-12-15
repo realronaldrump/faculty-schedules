@@ -96,3 +96,14 @@ describe("analyzeCapacity", () => {
     expect(healthy.flags).toHaveLength(0);
   });
 });
+
+it("keeps unknown enrollment separate from zero and checks the smaller second room",()=>{
+  const result=analyzeCapacity({scheduleRows:[
+    {...rows[0],Enrollment:"",Room:"Mary Gibbs Jones 114","Wait Total":"0","Maximum Enrollment":"40"},
+    {...rows[0],Enrollment:"",Room:"Goebel 101","Wait Total":"0","Maximum Enrollment":"40",Day:"W"}
+  ], capacityByLabel:buildCapacityMap(spaces)});
+  expect(result.sections[0].enrollment).toBeNull();
+  expect(result.underEnrolled).toHaveLength(0);
+  expect(result.roomMismatch[0].room).toBe("Goebel 101");
+  expect(result.summary.total).toBe(1);
+});

@@ -369,8 +369,7 @@ const DepartmentInsights = () => {
       <div className="space-y-6">
         <PageHeader
           title="Department Insights"
-          subtitle="Analytics and metrics for faculty scheduling"
-          className="mb-0"
+            className="mb-0"
         />
 
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
@@ -396,7 +395,6 @@ const DepartmentInsights = () => {
     <div className="space-y-6">
       <PageHeader
         title="Department Insights"
-        subtitle="Analytics and metrics for faculty scheduling"
         className="mb-0"
       />
 
@@ -404,7 +402,7 @@ const DepartmentInsights = () => {
       {showWarning && (
         <div className="bg-baylor-gold/10 border border-baylor-gold/30 rounded-lg p-4 text-baylor-green relative">
           <button
-            onClick={handleDismissWarning}
+            aria-label="Dismiss notice" onClick={handleDismissWarning}
             className="absolute top-2 right-2 p-1 hover:bg-baylor-gold/20 rounded-full transition-colors"
           >
             <X size={16} className="text-baylor-green" />
@@ -419,7 +417,7 @@ const DepartmentInsights = () => {
                 department and official University{" "}
                 <button
                   onClick={() => handleNavigate("help/baylor-systems")}
-                  className="text-baylor-gold hover:text-baylor-green underline transition-colors"
+                  className="text-baylor-green hover:text-baylor-green underline transition-colors"
                 >
                   systems
                 </button>
@@ -524,11 +522,11 @@ const DepartmentInsights = () => {
               {formatMinutesToTime(filteredHourCounts.latestEndTime)}
             </p>
           </div>
-          <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-lg">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-lg">
             {["All", "M", "T", "W", "R", "F"].map((day) => (
               <button
                 key={day}
-                onClick={() => setHourlyUsageDayFilter(day)}
+                aria-pressed={hourlyUsageDayFilter===day} onClick={() => setHourlyUsageDayFilter(day)}
                 className={`px-3 py-1 text-sm font-medium rounded-md transition-colors ${
                   hourlyUsageDayFilter === day
                     ? "bg-baylor-green text-white shadow"
@@ -800,7 +798,7 @@ const DepartmentInsights = () => {
               <div className="text-sm text-baylor-green/80">
                 {data.classes} sessions/week
                 {data.adjunctTaughtClasses > 0 && (
-                  <span className="ml-2 text-baylor-gold font-medium">
+                  <span className="ml-2 text-amber-900 font-medium">
                     ({data.adjunctTaughtClasses} adjunct)
                   </span>
                 )}
@@ -814,7 +812,7 @@ const DepartmentInsights = () => {
                     }}
                   ></div>
                 </div>
-                <div className="text-xs text-gray-500 mt-1">
+                <div className="text-xs text-gray-700 mt-1">
                   {((data.hours / 40) * 100).toFixed(0)}% utilization
                 </div>
               </div>

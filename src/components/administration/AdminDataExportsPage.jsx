@@ -8,6 +8,8 @@ import ConfirmDialog from "../shared/ConfirmDialog";
 import {
   BULK_EXPORT_SHEET_IDS,
   INDIVIDUAL_EXPORT_OPTIONS,
+  SHEET_IDS,
+  isTermScopedSheet,
 } from "../../utils/export/adminExportSchemas";
 import {
   buildAdminExportPackage,
@@ -16,6 +18,7 @@ import {
   LARGE_EXPORT_ROW_THRESHOLD,
 } from "../../utils/export/adminExportData";
 
+import { formatDate } from "../../utils/export/adminExportFormatters";
 import SelectDropdown from "../SelectDropdown";
 import { getUserFacingErrorMessage } from "../../utils/errorMessages";
 const TERM_SCOPE_ALL = "all";
@@ -63,7 +66,9 @@ const AdminDataExportsPage = () => {
   );
 
   const requiresSelectedTerm = termScope === TERM_SCOPE_SELECTED;
-  const canRunSelectedTermExport = !requiresSelectedTerm || Boolean(selectedTerm);
+  const canRunSelectedTermExport = !requiresSelectedTerm || Boolean(selectedTermMeta);
+  const missingReservationDates = Boolean(requiresSelectedTerm && selectedTermMeta &&
+    (!formatDate(selectedTermMeta.startDate) || !formatDate(selectedTermMeta.endDate)));
 
   const buildPackageAndMaybeWarn = async ({ sheetIds, exportLabel, isBulk }) => {
     const exportPackage = await buildAdminExportPackage({
@@ -116,7 +121,7 @@ const AdminDataExportsPage = () => {
   const runExport = async ({ sheetIds, exportLabel, isBulk = false }) => {
     if (isExporting) return;
 
-    if (!canRunSelectedTermExport) {
+    if (sheetIds.some(isTermScopedSheet) && !canRunSelectedTermExport) {
       showNotification(
         "warning",
         "Select a Semester",
@@ -216,11 +221,19 @@ const AdminDataExportsPage = () => {
     <div className="space-y-6">
       <PageHeader
         title="Data Exports"
-        subtitle="Export current departmental data to clean, traceable Excel workbooks."
+        subtitle="Download department records as Excel workbooks."
         className="mb-0"
       />
 
       <section className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+        <div id="export-scope" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Before you download</strong>
+          <p>The full workbook includes the entire directory with Baylor IDs, even when you select one semester.
+            Student assignments include hourly rates and estimated weekly pay.</p>
+          {missingReservationDates && (
+            <p role="status" className="mt-2">Room reservations will be omitted. Add both semester dates in App Settings to include them.</p>
+          )}
+        </div>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-3">
             <p className="text-sm font-semibold text-gray-900">Semester Scope</p>
@@ -282,6 +295,7 @@ const AdminDataExportsPage = () => {
                 isBulk: true,
               })
             }
+            aria-describedby="export-scope"
             disabled={isExporting || !canRunSelectedTermExport}
             className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-baylor-green text-white hover:bg-baylor-green/90 disabled:opacity-60 disabled:cursor-not-allowed"
           >
@@ -301,13 +315,10 @@ const AdminDataExportsPage = () => {
             email lists, calendar exceptions, and room-grid templates and entries.
           </p>
           <p>
-            Temperature readings stay in Facilities → Temperature Monitoring so
-            building and date filters can keep those much larger exports bounded.
-            Access settings, activity telemetry, and internal audit/maintenance
-            records are not included in this operational workbook.
+            Export sensor readings in Facilities → Temperature. The workbook excludes account activity and maintenance logs.
           </p>
           <p>
-            Large-export warning threshold: {LARGE_EXPORT_ROW_THRESHOLD.toLocaleString()} rows.
+            We ask for confirmation when the full workbook exceeds {LARGE_EXPORT_ROW_THRESHOLD.toLocaleString()} rows.
           </p>
         </div>
 
@@ -334,6 +345,8 @@ const AdminDataExportsPage = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {INDIVIDUAL_EXPORT_OPTIONS.map((option) => {
             const isActive = isExporting && activeExportId === option.id;
+            const scoped = option.sheetIds.some(isTermScopedSheet);
+            const missingDates = missingReservationDates && option.id === SHEET_IDS.roomReservations;
             return (
               <article
                 key={option.id}
@@ -341,7 +354,9 @@ const AdminDataExportsPage = () => {
               >
                 <div>
                   <h3 className="font-semibold text-gray-900">{option.label}</h3>
-                  <p className="text-sm text-gray-600 mt-1">{option.description}</p>
+                  <p id={`scope-${option.id}`} className="text-sm text-gray-600 mt-1">{option.description}</p>
+                  {requiresSelectedTerm && !scoped && <p className="mt-1 text-xs font-medium text-gray-600">All semesters</p>}
+                  {missingDates && <p className="mt-1 text-sm text-amber-800">Set both semester dates to export reservations.</p>}
                 </div>
                 <button
                   onClick={() =>
@@ -350,7 +365,8 @@ const AdminDataExportsPage = () => {
                       exportLabel: option.id,
                     })
                   }
-                  disabled={isExporting || !canRunSelectedTermExport}
+                  aria-describedby={`scope-${option.id}`}
+                  disabled={isExporting || (scoped && !canRunSelectedTermExport) || missingDates}
                   className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {isActive ? (

@@ -1,188 +1,49 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { User, Calendar, Clock, Search, ChevronsUpDown } from "lucide-react";
 import FacultyContactCard from "../FacultyContactCard";
-import { parseTime, formatTimeRange, formatDuration } from "../../utils/timeUtils";
-import { getLocationDisplay } from "../../utils/locationService";
-import { useData } from "../../contexts/DataContext";
+import { formatTimeRange, formatDuration } from "../../utils/timeUtils";
 import { useSchedules } from "../../contexts/ScheduleContext";
-import { usePeople } from "../../contexts/PeopleContext";
+import { availableSlots } from "./facultySchedule";
 
-const IndividualAvailability = ({ embedded = false }) => {
-  const { scheduleData = [], facultyData = [], allFacultyData = [] } = useData();
+const IndividualAvailability = ({
+  week, dayNames, individual: selectedIndividual, selectIndividual,
+}) => {
   const { selectedSemester } = useSchedules();
-  const { loadPeople } = usePeople();
-  const [selectedIndividual, setSelectedIndividual] = useState("");
+  const { byId, label, instructors, sessions } = week;
   const [selectedFacultyForCard, setSelectedFacultyForCard] = useState(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-
-  const dayNames = {
-    M: "Monday",
-    T: "Tuesday",
-    W: "Wednesday",
-    R: "Thursday",
-    F: "Friday",
-  };
-  const facultyLookupData = allFacultyData.length > 0 ? allFacultyData : facultyData;
-
+  const search = useRef(null);
   useEffect(() => {
-    loadPeople();
-  }, [loadPeople]);
+    if (!isDropdownOpen) return;
+    const close = (event) => {
+      if (!search.current?.contains(event.target)) setIsDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [isDropdownOpen]);
 
-  // Get unique instructors - use relational data when available
-  const uniqueInstructors = useMemo(
-    () =>
-      [
-        ...new Set(
-          scheduleData.flatMap((item) => {
-            const fallbackName = item.instructor
-              ? `${item.instructor.firstName || ""} ${item.instructor.lastName || ""}`.trim()
-              : item.Instructor || item.instructorName || "";
-            const list =
-              Array.isArray(item.instructorNames) &&
-              item.instructorNames.length > 0
-                ? item.instructorNames
-                : [fallbackName].filter(Boolean);
-            return list;
-          }),
-        ),
-      ]
-        .filter((i) => i && i !== "Staff")
-        .sort(),
-    [scheduleData],
+  const filteredInstructors = instructors.filter((id) =>
+    label(id).toLowerCase().includes(searchTerm.toLowerCase()),
   );
+  const availability = Object.fromEntries(week.days.map((day) => {
+    const busyPeriods = sessions.get(selectedIndividual)?.[day] || [];
+    return [day, { busyPeriods, availableSlots: availableSlots(busyPeriods) }];
+  }));
 
-  // Filter instructors based on search
-  const filteredInstructors = useMemo(
-    () =>
-      uniqueInstructors.filter((instructor) =>
-        instructor.toLowerCase().includes(searchTerm.toLowerCase()),
-      ),
-    [uniqueInstructors, searchTerm],
-  );
-
-  // Calculate individual availability
-  const getIndividualAvailability = (professor) => {
-    const availability = {};
-
-    ["M", "T", "W", "R", "F"].forEach((day) => {
-      const professorSchedule = scheduleData.filter((item) => {
-        const fallbackName = item.instructor
-          ? `${item.instructor.firstName || ""} ${item.instructor.lastName || ""}`.trim()
-          : item.Instructor || item.instructorName || "";
-        const instructorNames =
-          Array.isArray(item.instructorNames) && item.instructorNames.length > 0
-            ? item.instructorNames
-            : [fallbackName].filter(Boolean);
-        const matchesInstructor = instructorNames.includes(professor);
-
-        // For normalized data, check meeting patterns for the day
-        if (item.meetingPatterns) {
-          return (
-            matchesInstructor &&
-            item.meetingPatterns.some((pattern) => pattern.day === day)
-          );
-        }
-
-        // Fallback to direct day field
-        return matchesInstructor && item.Day === day;
-      });
-
-      const busyPeriodsRaw = professorSchedule
-        .flatMap((item) => {
-          // Handle normalized data with meeting patterns
-          if (item.meetingPatterns) {
-            return item.meetingPatterns
-              .filter((pattern) => pattern.day === day)
-              .map((pattern) => ({
-                start: parseTime(pattern.startTime),
-                end: parseTime(pattern.endTime),
-                course: item.courseCode,
-                room: getLocationDisplay(item) || item.Room || "",
-                title: item.courseTitle,
-              }));
-          }
-
-          // Fallback to direct fields
-          return [
-            {
-              start: parseTime(item["Start Time"]),
-              end: parseTime(item["End Time"]),
-              course: item.Course,
-              room: item.Room,
-              // Normalize online display
-              ...(item.locationType === "no_room" || item.isOnline
-                ? { room: item.locationLabel || "No Room Needed" }
-                : {}),
-              title: item["Course Title"],
-            },
-          ];
-        })
-        .filter((period) => period.start !== null && period.end !== null);
-
-      // Group identical time periods (cross-listed courses)
-      const busyPeriodsGrouped = busyPeriodsRaw.reduce((acc, period) => {
-        const key = `${period.start}-${period.end}-${period.course}`;
-        if (!acc[key]) {
-          acc[key] = { ...period, room: [period.room] };
-        } else if (!acc[key].room.includes(period.room)) {
-          acc[key].room.push(period.room);
-        }
-        return acc;
-      }, {});
-
-      const busyPeriods = Object.values(busyPeriodsGrouped)
-        .map((period) => ({ ...period, room: period.room.sort().join("; ") }))
-        .sort((a, b) => a.start - b.start);
-
-      // Calculate available slots
-      const availableSlots = [];
-      const dayStart = 8 * 60; // 8:00 AM
-      const dayEnd = 17 * 60; // 5:00 PM
-      let currentTime = dayStart;
-
-      busyPeriods.forEach((period) => {
-        if (currentTime < period.start && period.start - currentTime >= 30) {
-          availableSlots.push({
-            start: currentTime,
-            end: period.start,
-            duration: period.start - currentTime,
-          });
-        }
-        currentTime = Math.max(currentTime, period.end);
-      });
-
-      if (currentTime < dayEnd && dayEnd - currentTime >= 30) {
-        availableSlots.push({
-          start: currentTime,
-          end: dayEnd,
-          duration: dayEnd - currentTime,
-        });
-      }
-
-      availability[day] = { availableSlots, busyPeriods };
-    });
-
-    return availability;
-  };
-
-  const handleShowContactCard = (facultyName) => {
-    const faculty = facultyLookupData.find((f) => f.name === facultyName);
-    if (faculty) {
-      setSelectedFacultyForCard(faculty);
-    }
-  };
-
-  const CustomDropdown = () => (
-    <div className="relative">
+  const dropdown = (
+    <div className="relative" ref={search} onKeyDown={(e) => {
+      if (e.key === "Escape") setIsDropdownOpen(false);
+    }}>
       <button
         type="button"
         data-tutorial="availability-search"
+        aria-expanded={isDropdownOpen}
         onClick={() => setIsDropdownOpen(!isDropdownOpen)}
         className="app-dropdown-trigger"
       >
         <span className="block truncate text-left">
-          {selectedIndividual || "Choose a faculty member…"}
+          {label(selectedIndividual) || "Choose a faculty member…"}
         </span>
         <ChevronsUpDown
           className={`w-5 h-5 text-baylor-green transition-transform ${isDropdownOpen ? "transform rotate-180" : ""}`}
@@ -200,7 +61,7 @@ const IndividualAvailability = ({ embedded = false }) => {
               />
               <input
                 type="text"
-                placeholder="Search faculty…"
+                aria-label="Search faculty" placeholder="Search faculty…"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 autoFocus
@@ -217,7 +78,7 @@ const IndividualAvailability = ({ embedded = false }) => {
                 <button
                   key={instructor}
                   onClick={() => {
-                    setSelectedIndividual(instructor);
+                    selectIndividual(instructor);
                     setIsDropdownOpen(false);
                     setSearchTerm("");
                   }}
@@ -227,7 +88,7 @@ const IndividualAvailability = ({ embedded = false }) => {
                       : ""
                   }`}
                 >
-                  {instructor}
+                  {label(instructor)}
                 </button>
               ))
             ) : (
@@ -313,16 +174,14 @@ const IndividualAvailability = ({ embedded = false }) => {
                         {formatDuration(slot.duration)}
                       </div>
                     </div>
-                    <div className="text-sm text-baylor-green/80">
-                      Available for meetings or appointments
-                    </div>
+
                   </div>
                 ))}
               </div>
             ) : (
               <div className="text-center py-8 text-gray-500 bg-gray-50 rounded-lg">
                 <Clock className="w-8 h-8 mx-auto mb-2 text-gray-400" />
-                <p className="text-sm">No gaps in schedule</p>
+                <p className="text-sm">No openings of 30 minutes or more</p>
               </div>
             )}
           </div>
@@ -333,35 +192,9 @@ const IndividualAvailability = ({ embedded = false }) => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        {embedded ? (
-          <h2 className="text-xl font-semibold text-gray-900 mb-1">
-            Faculty Availability
-          </h2>
-        ) : (
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">
-            Faculty Availability
-          </h1>
-        )}
-        <p className="text-gray-600">
-          View detailed schedule and availability for any faculty member
-        </p>
-      </div>
-
-      {/* Faculty Selection */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-        <h2 className="text-xl font-serif font-semibold text-baylor-green mb-4 flex items-center border-b border-baylor-gold pb-3">
-          <User className="mr-2 text-baylor-gold" size={20} />
-          Select Faculty Member
-        </h2>
-
-        <div className="max-w-md">
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Choose a faculty member to view their schedule
-          </label>
-          <CustomDropdown />
-        </div>
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 space-y-3">
+        <div className="max-w-md">{dropdown}</div>
+        <p className="text-sm text-gray-600">Openings of at least 30 minutes between 8 a.m. and 5 p.m. are based on class times only.</p>
       </div>
 
       {/* Schedule Display */}
@@ -369,37 +202,27 @@ const IndividualAvailability = ({ embedded = false }) => {
         <div className="space-y-6">
           {/* Faculty Info Header */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xl font-serif font-semibold text-baylor-green border-b border-baylor-gold/50 pb-2 inline-block">
-                  <button
-                    onClick={() => handleShowContactCard(selectedIndividual)}
-                    className="hover:underline"
-                  >
-                    {selectedIndividual}
-                  </button>
-                  's Weekly Schedule
-                </h3>
-                <p className="text-gray-600 mt-2">
-                  Schedule and availability for{" "}
-                  {selectedSemester || "selected semester"}
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 break-words">
+                <h3 className="text-xl font-serif font-semibold text-baylor-green">{label(selectedIndividual)}</h3>
+                <p className="text-gray-600">{selectedSemester}</p>
               </div>
-              <button
-                onClick={() => handleShowContactCard(selectedIndividual)}
-                className="px-4 py-2 bg-baylor-green/10 text-baylor-green rounded-lg hover:bg-baylor-green/20 transition-colors font-medium text-sm flex items-center"
-              >
-                <User className="mr-2" size={16} />
-                View Contact Info
-              </button>
+              {byId.has(selectedIndividual) && (
+                <button
+                  onClick={() => setSelectedFacultyForCard(byId.get(selectedIndividual))}
+                  className="px-4 py-2 bg-baylor-green/10 text-baylor-green rounded-lg hover:bg-baylor-green/20 font-medium text-sm flex items-center"
+                >
+                  <User className="mr-2" size={16} />
+                  View Contact Info
+                </button>
+              )}
             </div>
           </div>
 
           {/* Weekly Schedule */}
           <div className="space-y-4">
             {Object.entries(dayNames).map(([dayCode, dayName]) => {
-              const dayData =
-                getIndividualAvailability(selectedIndividual)[dayCode];
+              const dayData = availability[dayCode];
               return (
                 <DaySchedule
                   key={dayCode}
@@ -418,8 +241,6 @@ const IndividualAvailability = ({ embedded = false }) => {
 
             <div className="grid md:grid-cols-3 gap-6">
               {(() => {
-                const availability =
-                  getIndividualAvailability(selectedIndividual);
                 const totalBusyPeriods = Object.values(availability).reduce(
                   (sum, day) => sum + day.busyPeriods.length,
                   0,

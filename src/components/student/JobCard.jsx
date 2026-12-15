@@ -17,7 +17,7 @@ import SupervisorSelect from "./SupervisorSelect";
 import {
   calculateWeeklyHoursFromSchedule,
   isStudentJobEnded,
-  parseHourlyRate,
+  parseOptionalHourlyRate,
   parseStudentWorkerDate,
 } from "../../utils/studentWorkers";
 import { getStudentJobError } from "../../utils/studentJobDrafts";
@@ -81,7 +81,8 @@ const JobCard = ({
   }, [job, supervisorOptions]);
 
   const weeklyHours = calculateWeeklyHoursFromSchedule(job?.weeklySchedule);
-  const weeklyPay = weeklyHours * parseHourlyRate(job?.hourlyRate);
+  const rate = parseOptionalHourlyRate(job?.hourlyRate);
+  const weeklyPay = rate == null ? null : weeklyHours * rate;
 
   // Format time
   const formatTime = (timeStr) => {
@@ -196,6 +197,7 @@ const JobCard = ({
                       setDraft({ ...draft, hourlyRate: e.target.value })
                     }
                     className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
+                    aria-label="Hourly rate"
                     placeholder="12.50"
                   />
                 </div>
@@ -311,9 +313,9 @@ const JobCard = ({
                 {supervisorLabel}
               </span>
             )}
-            {job?.hourlyRate && (
+            {rate != null && (
               <span className="flex items-center gap-1 text-baylor-green font-medium">
-                <DollarSign size={compact ? 12 : 14} />${job.hourlyRate}/hr
+                <DollarSign size={compact ? 12 : 14} />${rate.toFixed(2)}/hr
               </span>
             )}
             <span className="flex items-center gap-1">

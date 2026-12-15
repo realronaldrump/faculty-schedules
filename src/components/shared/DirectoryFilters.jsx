@@ -19,8 +19,8 @@ const DirectorySearchBar = ({
     placeholder = 'Search directory…'
 }) => {
     return (
-        <div className="flex items-center gap-4">
-            <div className="relative">
+        <div className="flex min-w-0 max-w-full items-center gap-2 sm:gap-4">
+            <div className="relative min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 <input
                     type="search"

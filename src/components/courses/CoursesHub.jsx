@@ -33,7 +33,6 @@ const CoursesHub = ({ initialTab }) => {
     <div className="space-y-6">
       <PageHeader
         title="Courses"
-        subtitle="Browse and search course schedules across the department."
         className="mb-0"
       />
 

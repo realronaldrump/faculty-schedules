@@ -52,36 +52,8 @@ import {
   resolveBuildingDisplayName,
   validateSpaceKey,
 } from "../utils/locationService";
+import { hasPersonCreateIdentifier } from "../utils/directoryUtils";
 import { getUserFacingErrorMessage } from "../utils/errorMessages";
-
-const normalizeIdentifierString = (value) => {
-  if (value === undefined || value === null) return "";
-  if (typeof value !== "string") return "";
-  return value.trim();
-};
-
-const getPrimaryEmailIdentifier = (personData) => {
-  const direct = normalizeIdentifierString(personData?.email);
-  if (direct) return direct;
-  const externalEmails = personData?.externalIds?.emails;
-  if (Array.isArray(externalEmails) && externalEmails.length > 0) {
-    const first = normalizeIdentifierString(externalEmails[0]);
-    if (first) return first;
-  }
-  return "";
-};
-
-const hasPersonCreateIdentifier = (personData) => {
-  const email = getPrimaryEmailIdentifier(personData);
-  const baylorId =
-    normalizeIdentifierString(personData?.baylorId) ||
-    normalizeIdentifierString(personData?.externalIds?.baylorId);
-  const clssInstructorId =
-    normalizeIdentifierString(personData?.clssInstructorId) ||
-    normalizeIdentifierString(personData?.externalIds?.clssInstructorId);
-
-  return Boolean(email || baylorId || clssInstructorId);
-};
 
 const normalizeProgramCode = (value) => {
   if (value === undefined || value === null) return "";
@@ -99,6 +71,18 @@ const getPersonDisplayName = (person = {}) =>
   person.email ||
   person.id ||
   "Unknown";
+
+// A confirmed database write must never be retried as a new record just
+// because reloading the list failed afterwards.
+async function refreshAfterSave(loadPeople) {
+  try {
+    return await loadPeople({ force: true, throwOnError: true }) !== false;
+  } catch {
+    return false;
+  }
+}
+
+const REFRESH_WARNING = "Your changes were saved, but the directory could not refresh. Reload the page to see them.";
 
 const usePeopleOperations = () => {
   const {
@@ -279,16 +263,12 @@ const usePeopleOperations = () => {
     async (facultyToUpdate, originalData = null) => {
       const isNewFaculty = !facultyToUpdate.id;
 
-      console.log("👤 Updating faculty member:", facultyToUpdate);
-
       try {
         let facultyRef;
 
         if (isNewFaculty) {
-          console.log("🆕 Creating new faculty member");
           facultyRef = doc(collection(db, "people"));
         } else {
-          console.log("📝 Updating existing faculty member");
           facultyRef = doc(db, "people", facultyToUpdate.id);
         }
 
@@ -372,9 +352,9 @@ const usePeopleOperations = () => {
             showNotification(
               "error",
               "Missing Identifier",
-              "New people records require at least one identifier (email, Baylor ID, or CLSS instructor ID).",
+              "Enter an email address, Baylor ID or CLSS instructor ID.",
             );
-            return;
+            return false;
           }
 
           await setDoc(facultyRef, createPayload);
@@ -397,7 +377,10 @@ const usePeopleOperations = () => {
           );
         }
 
-        await loadPeople({ force: true });
+        if (!(await refreshAfterSave(loadPeople))) {
+          showNotification("warning", "Changes saved", REFRESH_WARNING);
+          return true;
+        }
 
         const successMessage = isNewFaculty
           ? `${facultyToUpdate.name} has been added to the directory successfully.`
@@ -408,12 +391,14 @@ const usePeopleOperations = () => {
           isNewFaculty ? "Faculty Added" : "Faculty Updated",
           successMessage,
         );
+        return true;
       } catch (error) {
         console.error("❌ Error updating faculty:", error);
         const errorMessage = !facultyToUpdate.id
           ? "Failed to add faculty member. Please try again."
           : "Failed to update faculty member. Please try again.";
         showNotification("error", "Operation Failed", errorMessage);
+        return false;
       }
     },
     [
@@ -428,8 +413,6 @@ const usePeopleOperations = () => {
   // Handle faculty delete
   const handleFacultyDelete = useCallback(
     async (facultyToDelete) => {
-      console.log("🗑️ Deleting faculty member:", facultyToDelete);
-
       try {
         await deletePersonSafely(facultyToDelete.id);
 
@@ -463,8 +446,6 @@ const usePeopleOperations = () => {
   // Handle staff update/create
   const handleStaffUpdate = useCallback(
     async (staffToUpdate) => {
-      console.log("👥 Updating staff member:", staffToUpdate);
-
       try {
         let docRef;
         let action;
@@ -543,9 +524,9 @@ const usePeopleOperations = () => {
             showNotification(
               "error",
               "Missing Identifier",
-              "New people records require at least one identifier (email, Baylor ID, or CLSS instructor ID).",
+              "Enter an email address, Baylor ID or CLSS instructor ID.",
             );
-            return;
+            return false;
           }
 
           docRef = await addDoc(collection(db, "people"), createData);
@@ -560,7 +541,10 @@ const usePeopleOperations = () => {
           );
         }
 
-        await loadPeople({ force: true });
+        if (!(await refreshAfterSave(loadPeople))) {
+          showNotification("warning", "Changes saved", REFRESH_WARNING);
+          return true;
+        }
 
         const successMessage =
           action === "CREATE"
@@ -572,6 +556,7 @@ const usePeopleOperations = () => {
           `Staff ${action === "CREATE" ? "Created" : "Updated"}`,
           successMessage,
         );
+        return true;
       } catch (error) {
         console.error("❌ Error updating staff:", error);
         showNotification(
@@ -579,6 +564,7 @@ const usePeopleOperations = () => {
           "Operation Failed",
           "Failed to save staff member. Please try again.",
         );
+        return false;
       }
     },
     [
@@ -593,8 +579,6 @@ const usePeopleOperations = () => {
   // Handle staff delete
   const handleStaffDelete = useCallback(
     async (staffToDelete) => {
-      console.log("🗑️ Deleting staff member:", staffToDelete);
-
       try {
         await deletePersonSafely(staffToDelete.id);
 
@@ -630,16 +614,12 @@ const usePeopleOperations = () => {
     async (studentToUpdate, { semesterKey = null } = {}) => {
       const isNewStudent = !studentToUpdate.id;
 
-      console.log("🎓 Updating student worker:", studentToUpdate);
-
       try {
         let studentRef;
 
         if (isNewStudent) {
-          console.log("🆕 Creating new student worker");
           studentRef = doc(collection(db, "people"));
         } else {
-          console.log("📝 Updating existing student worker");
           studentRef = doc(db, "people", studentToUpdate.id);
         }
 
@@ -746,15 +726,7 @@ const usePeopleOperations = () => {
           );
         }
 
-        let refreshFailed = false;
-        try {
-          await loadPeople({ force: true, throwOnError: true });
-        } catch (error) {
-          // The database already acknowledged the write. Reporting a failed
-          // create here would invite a retry that creates a duplicate person.
-          refreshFailed = true;
-          console.error("Student saved, but directory refresh failed:", error);
-        }
+        const refreshFailed = !(await refreshAfterSave(loadPeople));
 
         const successMessage = isNewStudent
           ? `${studentToUpdate.name} has been added to the student worker directory successfully.`
@@ -763,7 +735,7 @@ const usePeopleOperations = () => {
         showNotification(
           refreshFailed ? "warning" : "success",
           refreshFailed ? "Student Saved" : isNewStudent ? "Student Added" : "Student Updated",
-          refreshFailed ? "Your changes were saved, but the directory could not refresh. Reload the page to see them." : successMessage,
+          refreshFailed ? REFRESH_WARNING : successMessage,
         );
         return { id: studentRef.id, refreshFailed };
       } catch (error) {
@@ -803,8 +775,6 @@ const usePeopleOperations = () => {
   // Handle student delete
   const handleStudentDelete = useCallback(
     async (studentToDelete) => {
-      console.log("🗑️ Deleting student worker:", studentToDelete);
-
       try {
         const studentId =
           typeof studentToDelete === "string"
@@ -1133,29 +1103,6 @@ const usePeopleOperations = () => {
     [rawPrograms, rawPeople, loadPrograms, showNotification],
   );
 
-  // Handle revert change (placeholder)
-  const handleRevertChange = useCallback(
-    async (changeToRevert) => {
-      console.log("↩️ Reverting change:", changeToRevert);
-
-      if (changeToRevert.action === "DELETE") {
-        showNotification(
-          "warning",
-          "Cannot Revert Delete",
-          "Deleted items cannot be automatically restored.",
-        );
-        return;
-      }
-
-      showNotification(
-        "info",
-        "Revert Not Implemented",
-        "Change reversion is not yet implemented.",
-      );
-    },
-    [showNotification],
-  );
-
   // Handle Baylor ID update using Spark-compatible Firestore writes. The
   // Data Cleanup Baylor ID tool handles broader historical scrubbing.
   const handleBaylorIdUpdate = useCallback(
@@ -1169,11 +1116,9 @@ const usePeopleOperations = () => {
         return;
       }
 
-      console.log("🎫 Updating Baylor ID for person:", personId);
-
       try {
-        const remove = options.remove === true || baylorId === null;
-        const cleanedBaylorId = normalizeBaylorIdDigits(baylorId);
+        const remove = options.remove === true && baylorId === null;
+        const cleanedBaylorId = String(baylorId ?? "").trim();
 
         if (!remove && !/^\d{9}$/.test(cleanedBaylorId)) {
           throw new Error("Baylor ID must be exactly 9 digits.");
@@ -1227,19 +1172,22 @@ const usePeopleOperations = () => {
               updatedAt: new Date().toISOString(),
             };
 
-        if (remove && currentBaylorId) {
+        if (currentBaylorId && (remove || currentBaylorId !== cleanedBaylorId)) {
           const removedIdentityKey = `baylor:${currentBaylorId}`;
+          const nextIdentityKey = remove ? null : "baylor:" + cleanedBaylorId;
           const identityKeys = Array.isArray(originalData.identityKeys)
-            ? originalData.identityKeys.filter((key) => key !== removedIdentityKey)
+            ? Array.from(new Set(originalData.identityKeys.map((key) =>
+                key === removedIdentityKey ? nextIdentityKey : key,
+              ).filter(Boolean)))
             : [];
           if (Array.isArray(originalData.identityKeys)) {
             updateData.identityKeys = identityKeys;
           }
           if (originalData.identityKey === removedIdentityKey) {
-            updateData.identityKey = identityKeys[0] || null;
+            updateData.identityKey = nextIdentityKey || identityKeys[0] || null;
           }
           if (
-            String(originalData.identitySource || "").trim().toLowerCase() ===
+            remove && String(originalData.identitySource || "").trim().toLowerCase() ===
               "baylor" &&
             !updateData.identityKey
           ) {
@@ -1267,7 +1215,10 @@ const usePeopleOperations = () => {
           },
         );
 
-        await loadPeople({ force: true });
+        if (!(await refreshAfterSave(loadPeople))) {
+          showNotification("warning", "Changes saved", REFRESH_WARNING);
+          return;
+        }
 
         showNotification(
           "success",
@@ -1303,7 +1254,6 @@ const usePeopleOperations = () => {
     handleProgramCreate,
     handleProgramUpdate,
     handleDirectorAssignmentChange,
-    handleRevertChange,
     handleBaylorIdUpdate,
   };
 };

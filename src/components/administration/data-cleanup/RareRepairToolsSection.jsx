@@ -18,8 +18,7 @@ import {
   summarizeDirectorMigrationReport,
   summarizeLocationApplyReport,
   summarizeLocationPreview,
-  summarizeOrphanCleanup,
-  summarizeOrphanScan,
+  summarizeImportReview,
   summarizeTermRepairPreview,
   summarizeTermRepairReport,
 } from "./reportFormatters";
@@ -92,15 +91,11 @@ const RareRepairToolsSection = ({
   onLoadDirectorMigrationPreview,
   onRequestDirectorMigrationConfirm,
 
-  orphanTermFilter,
-  setOrphanTermFilter,
-  orphanScan,
-  orphanCleanupResult,
-  orphanTotal,
-  isScanningOrphans,
-  isApplyingOrphanCleanup,
-  onScanOrphans,
-  onRequestOrphanConfirm,
+  reviewTerm,
+  setReviewTerm,
+  importReview,
+  isReviewingImports,
+  onReviewImports,
 
   baylorIdCleanupPreview,
   baylorIdCleanupReport,
@@ -124,11 +119,7 @@ const RareRepairToolsSection = ({
   const directorMigrationReportSummary = summarizeDirectorMigrationReport(
     directorMigrationReport,
   );
-  const orphanScanSummary = summarizeOrphanScan(orphanScan, orphanTermFilter);
-  const orphanCleanupSummary = summarizeOrphanCleanup(
-    orphanCleanupResult,
-    orphanTermFilter,
-  );
+  const importReviewSummary = summarizeImportReview(importReview);
   const baylorIdCleanupPreviewSummary = summarizeBaylorIdCleanupPreview(
     baylorIdCleanupPreview,
   );
@@ -143,6 +134,7 @@ const RareRepairToolsSection = ({
     <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
       <button
         type="button"
+        aria-expanded={isOpen}
         onClick={onToggleOpen}
         className="flex w-full items-start justify-between gap-3 text-left"
       >
@@ -272,6 +264,8 @@ const RareRepairToolsSection = ({
             </div>
 
             <SelectDropdown
+              aria-label="Semester to refresh"
+              disabled={isLoadingTermRepairPreview || isRunningTermRepair}
               value={termCode}
               onChange={(event) => setTermCode(event.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
@@ -308,7 +302,7 @@ const RareRepairToolsSection = ({
               <button
                 type="button"
                 onClick={onRunTermRepair}
-                disabled={isRunningTermRepair || !termCode || !hasTermRepairPreview}
+                disabled={isRunningTermRepair || isLoadingTermRepairPreview || !termCode || !hasTermRepairPreview}
                 className="inline-flex items-center gap-2 rounded-lg border border-baylor-green px-4 py-2 text-sm font-semibold text-baylor-green hover:bg-baylor-green/5 disabled:opacity-50"
               >
                 {isRunningTermRepair ? (
@@ -357,7 +351,7 @@ const RareRepairToolsSection = ({
               <button
                 type="button"
                 onClick={onLoadLocationPreview}
-                disabled={isLoadingLocationPreview}
+                disabled={isLoadingLocationPreview || isApplyingLocationMigration}
                 className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
               >
                 {isLoadingLocationPreview ? (
@@ -419,7 +413,7 @@ const RareRepairToolsSection = ({
               <button
                 type="button"
                 onClick={onLoadDirectorMigrationPreview}
-                disabled={isLoadingDirectorMigrationPreview}
+                disabled={isLoadingDirectorMigrationPreview || isApplyingDirectorMigration}
                 className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
               >
                 {isLoadingDirectorMigrationPreview ? (
@@ -589,21 +583,23 @@ const RareRepairToolsSection = ({
           <section className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
             <div>
               <h4 className="text-sm font-semibold text-gray-900">
-                Remove unused imported items (one term)
+                Review imported items
               </h4>
               <p className="mt-1 text-xs text-gray-600">
-                Check one term first, then remove only items confirmed by that check.
+                Removal is disabled. An item used in only one semester may still be needed.
               </p>
             </div>
 
             <SelectDropdown
-              value={orphanTermFilter}
-              onChange={(event) => setOrphanTermFilter(event.target.value)}
+              aria-label="Semester to review"
+              disabled={isReviewingImports}
+              value={reviewTerm}
+              onChange={(event) => setReviewTerm(event.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
             >
               <option value="">Select a term label</option>
               {termOptions.map((term) => (
-                <option key={`orphan:${term.termCode || term.term}`} value={term.term || ""}>
+                <option key={`review:${term.termCode || term.term}`} value={term.term || ""}>
                   {term.term || term.termCode || "Unknown"}
                 </option>
               ))}
@@ -612,11 +608,11 @@ const RareRepairToolsSection = ({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={onScanOrphans}
-                disabled={isScanningOrphans || !orphanTermFilter}
+                onClick={onReviewImports}
+                disabled={isReviewingImports || !reviewTerm}
                 className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
               >
-                {isScanningOrphans ? (
+                {isReviewingImports ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Checking…
@@ -624,38 +620,21 @@ const RareRepairToolsSection = ({
                 ) : (
                   <>
                     <Search className="h-4 w-4" />
-                    Find unused items
+                    Check imported items
                   </>
                 )}
               </button>
 
               <button
                 type="button"
-                onClick={onRequestOrphanConfirm}
-                disabled={isApplyingOrphanCleanup || orphanTotal === 0}
-                className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+                disabled
+                className="btn-secondary"
               >
-                {isApplyingOrphanCleanup ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Removing…
-                  </>
-                ) : (
-                  "Remove checked items"
-                )}
+                Remove checked items
               </button>
             </div>
 
-            <SummaryCard summary={orphanScanSummary} tone="blue" />
-            <SummaryCard summary={orphanCleanupSummary} tone="green" />
-            <TechnicalDetailsPanel
-              title="Troubleshooting details (optional)"
-              data={orphanScan}
-            />
-            <TechnicalDetailsPanel
-              title="Troubleshooting details (optional)"
-              data={orphanCleanupResult}
-            />
+            <SummaryCard summary={importReviewSummary} tone="blue" />
           </section>
         </div>
       )}

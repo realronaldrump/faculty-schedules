@@ -1,9 +1,11 @@
 import { auth } from "../firebase";
 
-export async function accessAction(action, input = {}, user = auth.currentUser) {
+export const accessAction = (action, input, user) =>
+  authenticatedRequest("/api/access", action, input, user);
+export async function authenticatedRequest(endpoint, action, input = {}, user = auth.currentUser) {
   if (!user || user !== auth.currentUser) throw new Error("Please sign in again.");
   const token = await user.getIdToken();
-  const response = await fetch("/api/access", {
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({ ...input, action }),

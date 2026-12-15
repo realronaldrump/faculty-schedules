@@ -12,14 +12,13 @@
 
 import {
   collection,
-  addDoc,
-  deleteDoc,
-  doc,
   onSnapshot,
   query,
   orderBy,
 } from "firebase/firestore";
 import { db, COLLECTIONS } from "../firebase";
+import { operation } from "./operationsClient";
+import { isMeetingInScope } from "./scheduleMeetings";
 import { parseTime } from "./timeUtils";
 import { splitMultiRoom } from "./locationService";
 import { dayMetadata } from "./icsUtils";
@@ -88,6 +87,7 @@ export const findClassConflicts = ({
   if (weekday == null) return [];
 
   return scheduleData.filter((row) => {
+    if (!isMeetingInScope(row,dateStr)) return false;
     if (weekdayFromDayToken(row.Day) !== weekday) return false;
     if (!roomMatchesLabel(row, roomLabel)) return false;
     const rowStart = parseTime(row["Start Time"]);
@@ -176,7 +176,9 @@ export const subscribeReservations = (callback, onError) => {
   );
   return onSnapshot(
     q,
+    { includeMetadataChanges:true },
     (snapshot) => {
+      if(snapshot.metadata.fromCache) return;
       const rows = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
       callback(rows);
     },
@@ -188,16 +190,11 @@ export const subscribeReservations = (callback, onError) => {
 };
 
 export const createReservation = async (data) => {
-  const payload = {
-    ...data,
-    status: "confirmed",
-    createdAt: new Date().toISOString(),
-  };
-  const ref = await addDoc(collection(db, COLLECTIONS.RESERVATIONS), payload);
+  const ref=await operation("book",data);
   return ref.id;
 };
 
 export const deleteReservation = async (id) => {
   if (!id) return;
-  await deleteDoc(doc(db, COLLECTIONS.RESERVATIONS, id));
+  await operation("cancelBooking",{id});
 };

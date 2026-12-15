@@ -19,7 +19,7 @@ import {
   getAssignmentStatusForSemester,
   getStudentAssignments,
   getStudentStatusForSemester,
-  parseHourlyRate,
+  parseOptionalHourlyRate,
   applySemesterSchedule,
 } from "../studentWorkers";
 import { normalizeSpaceRecord } from "../spaceUtils";
@@ -566,9 +566,7 @@ const buildStudentAssignmentRows = ({
           termMetaForStatus,
         ).status;
 
-        const hourlyRate = formatCurrency(
-          assignment?.hourlyRateNumber ?? parseHourlyRate(assignment?.hourlyRate),
-        );
+        const rate = assignment.hourlyRateNumber ?? parseOptionalHourlyRate(assignment.hourlyRate);
 
         rows.push({
           studentId: student.id || "",
@@ -585,13 +583,13 @@ const buildStudentAssignmentRows = ({
             assignment?.supervisor ||
             (supervisorRecord ? getPersonDisplayName(supervisorRecord) : ""),
           supervisorEmail: supervisorRecord?.email || "",
-          hourlyRate,
+          hourlyRate: formatCurrency(rate),
           startDate: formatDate(
             assignment?.startDate || projection.student?.startDate,
           ),
           endDate: formatDate(assignment?.endDate || projection.student?.endDate),
           weeklyHours: toDisplayNumber(assignment?.weeklyHours),
-          weeklyPay: formatCurrency(assignment?.weeklyPay),
+          weeklyPay: rate == null ? "" : formatCurrency(assignment.weeklyPay),
           weeklySchedule: formatWeeklySchedule(assignment?.schedule),
           buildings: joinValues(assignment?.buildings || []),
         });
@@ -1521,6 +1519,13 @@ export const buildAdminExportPackage = async ({
 
   const totalRows = estimateTotalRows(rowsBySheetId, requestedSheetIds);
   const scopeNotices = [];
+  if (requestedSheetIds.includes(SHEET_IDS.people)) {
+    scopeNotices.push("People includes the full directory and Baylor IDs for all semesters.");
+  }
+  const assignments = rowsBySheetId[SHEET_IDS.studentWorkerAssignments] || [];
+  if (assignments.some((row) => row.hourlyRate === "")) {
+    scopeNotices.push("Some student pay rates are unknown. Those rates and weekly pay estimates are blank.");
+  }
   if (
     requestedSheetIds.includes(SHEET_IDS.roomReservations) &&
     termScopeInfo.scope === "selected"

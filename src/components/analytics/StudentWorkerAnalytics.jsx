@@ -21,6 +21,7 @@ import {
   formatHoursValue,
   getAssignmentStatusForSemester,
   getStudentAssignments,
+  summarizePayroll,
 } from "../../utils/studentWorkers";
 import FacultyContactCard from "../FacultyContactCard";
 import { useData } from "../../contexts/DataContext";
@@ -36,7 +37,6 @@ const DEFAULT_FILTERS = {
   buildings: [],
   supervisors: [],
   activeOnly: true,
-  includeEnded: false,
 };
 
 // Progress bar component for breakdown cards
@@ -235,51 +235,21 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
         }
       }
 
-      if (filters.activeOnly) {
-        if (!filters.includeEnded && assignment.status !== "Active") {
-          return false;
-        }
-      }
-
-      return true;
+      return !filters.activeOnly || assignment.status === "Active";
     });
   }, [decorateAssignments, filters, searchText]);
 
-  const metricsTotals = useMemo(() => {
-    const totalHours = filteredAssignments.reduce(
-      (sum, assignment) => sum + (assignment.weeklyHours || 0),
-      0,
-    );
-    const totalPay = filteredAssignments.reduce(
-      (sum, assignment) => sum + (assignment.weeklyPay || 0),
-      0,
-    );
-    const studentCount = new Set(
-      filteredAssignments.map(
-        (assignment) =>
-          assignment.student?.id ||
-          assignment.student?.email ||
-          assignment.student?.name,
-      ),
-    ).size;
-    const avgRate = totalHours > 0 ? totalPay / totalHours : 0;
-
-    return {
-      totalHours,
-      totalPay,
-      avgRate,
-      studentCount,
-      assignmentCount: filteredAssignments.length,
-    };
-  }, [filteredAssignments]);
+  const metricsTotals = useMemo(
+    () => summarizePayroll(filteredAssignments),
+    [filteredAssignments],
+  );
 
   const jobTitleBreakdown = useMemo(() => {
     const map = new Map();
     filteredAssignments.forEach((assignment) => {
       const key = assignment.jobTitle || "Unassigned";
-      const existing = map.get(key) || { hours: 0, pay: 0 };
+      const existing = map.get(key) || { hours: 0 };
       existing.hours += assignment.weeklyHours || 0;
-      existing.pay += assignment.weeklyPay || 0;
       map.set(key, existing);
     });
     return Array.from(map.entries())
@@ -292,22 +262,19 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
     filteredAssignments.forEach((assignment) => {
       const buildings = assignment.resolvedBuildings;
       const buildingCount = buildings.length || 1;
-      // Split hours/pay proportionally across buildings to avoid double-counting
+      // Split hours proportionally across buildings to avoid double-counting
       const hoursPerBuilding = (assignment.weeklyHours || 0) / buildingCount;
-      const payPerBuilding = (assignment.weeklyPay || 0) / buildingCount;
 
       if (buildings.length === 0) {
         // No buildings assigned
-        const existing = map.get("Unassigned") || { hours: 0, pay: 0 };
+        const existing = map.get("Unassigned") || { hours: 0 };
         existing.hours += assignment.weeklyHours || 0;
-        existing.pay += assignment.weeklyPay || 0;
         map.set("Unassigned", existing);
       } else {
         buildings.forEach((building) => {
           const key = building || "Unassigned";
-          const existing = map.get(key) || { hours: 0, pay: 0 };
+          const existing = map.get(key) || { hours: 0 };
           existing.hours += hoursPerBuilding;
-          existing.pay += payPerBuilding;
           map.set(key, existing);
         });
       }
@@ -321,9 +288,8 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
     const map = new Map();
     filteredAssignments.forEach((assignment) => {
       const key = assignment.supervisorName || "Unassigned";
-      const existing = map.get(key) || { hours: 0, pay: 0, count: 0 };
+      const existing = map.get(key) || { hours: 0, count: 0 };
       existing.hours += assignment.weeklyHours || 0;
-      existing.pay += assignment.weeklyPay || 0;
       existing.count += 1;
       map.set(key, existing);
     });
@@ -355,12 +321,12 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
           valueB = b.weeklyHours || 0;
           break;
         case "hourlyRate":
-          valueA = a.hourlyRateNumber || 0;
-          valueB = b.hourlyRateNumber || 0;
+          valueA = a.hourlyRateNumber;
+          valueB = b.hourlyRateNumber;
           break;
         case "weeklyPay":
-          valueA = a.weeklyPay || 0;
-          valueB = b.weeklyPay || 0;
+          valueA = a.weeklyPay;
+          valueB = b.weeklyPay;
           break;
         case "status":
           valueA = a.status || "";
@@ -371,6 +337,7 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
           valueB = "";
       }
 
+      if (valueA == null || valueB == null) return Number(valueA == null) - Number(valueB == null);
       if (typeof valueA === "number" && typeof valueB === "number") {
         const diff = valueA - valueB;
         return sortConfig.direction === "asc" ? diff : -diff;
@@ -394,8 +361,8 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
   const handleStudentClick = useCallback((student) => {
     if (!student) return;
     setSelectedStudent(student);
-    setSelectedAssignments(getStudentAssignments(student));
-  }, []);
+    setSelectedAssignments(filteredAssignments.filter((assignment) => assignment.student === student));
+  }, [filteredAssignments]);
 
   const handleCloseContactCard = useCallback(() => {
     setSelectedStudent(null);
@@ -415,7 +382,6 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
     if (filters.supervisors.length > 0) count++;
     if (searchText.trim()) count++;
     if (!filters.activeOnly) count++;
-    if (filters.includeEnded) count++;
     return count;
   }, [filters, searchText]);
 
@@ -460,21 +426,11 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          {embedded ? (
-            <h2 className="text-xl font-semibold text-gray-900 mb-1">
-              Student Worker Payroll
-            </h2>
-          ) : (
-            <h1 className="text-2xl font-bold text-gray-900 mb-1">
-              Student Worker Analytics
-            </h1>
-          )}
-          <p className="text-gray-600">
-            Analytics and insights for student worker assignments and estimated
-            payroll
-          </p>
-        </div>
+        {embedded ? (
+          <h2 className="text-lg font-semibold text-gray-900">Weekly estimates</h2>
+        ) : (
+          <h1 className="text-2xl font-bold text-gray-900">Student Worker Analytics</h1>
+        )}
         <div className="flex items-center gap-3">
           <button
             onClick={() => handleNavigate("people/directory?tab=student")}
@@ -488,6 +444,7 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
       {/* Collapsible Filters Section */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
         <button
+          aria-expanded={filtersExpanded}
           onClick={() => setFiltersExpanded(!filtersExpanded)}
           className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50 transition-colors"
         >
@@ -523,6 +480,7 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
                 />
                 <input
                   type="text"
+                  aria-label="Search students, jobs and supervisors"
                   value={searchText}
                   onChange={(event) => setSearchText(event.target.value)}
                   placeholder="Search students, jobs, supervisors…"
@@ -580,23 +538,6 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
                   />
                   Active in semester only
                 </label>
-                <label
-                  className={`flex items-center gap-2 cursor-pointer ${filters.activeOnly ? "" : "opacity-60"}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={filters.includeEnded}
-                    onChange={(event) =>
-                      setFilters((prev) => ({
-                        ...prev,
-                        includeEnded: event.target.checked,
-                      }))
-                    }
-                    disabled={!filters.activeOnly}
-                    className="w-4 h-4 text-baylor-green rounded focus:ring-baylor-green"
-                  />
-                  Include assignments outside semester
-                </label>
               </div>
 
               <button
@@ -622,6 +563,12 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
         </div>
       ) : (
         <>
+          {metricsTotals.unpricedCount > 0 && (
+            <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+              <strong>Incomplete payroll estimate.</strong> {metricsTotals.unpricedCount} assignment{metricsTotals.unpricedCount === 1 ? " has" : "s have"} no hourly rate.
+              {" "}{formatHoursValue(metricsTotals.unpricedHours)} scheduled hours are excluded from pay and the average rate.
+            </div>
+          )}
           {/* Key Metrics Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             <div className="bg-white border border-gray-200 rounded-xl p-5 hover:shadow-md transition-shadow group">
@@ -651,10 +598,10 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
                     Est. Weekly Payroll
                   </p>
                   <p className="text-3xl font-bold text-baylor-green">
-                    {formatCurrency(metricsTotals.totalPay)}
+                    {metricsTotals.totalPay == null ? "Unknown" : formatCurrency(metricsTotals.totalPay)}
                   </p>
                   <p className="text-sm text-gray-500 mt-1">
-                    Across all assignments
+                    {metricsTotals.unpricedCount ? "Known rates only" : "Across all assignments"}
                   </p>
                 </div>
                 <div className="p-3 bg-baylor-green/10 rounded-lg group-hover:bg-baylor-green/20 transition-colors">
@@ -670,7 +617,7 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
                     Average Hourly Rate
                   </p>
                   <p className="text-3xl font-bold text-baylor-green">
-                    {formatCurrency(metricsTotals.avgRate)}
+                    {metricsTotals.avgRate == null ? "—" : formatCurrency(metricsTotals.avgRate)}
                   </p>
                   <p className="text-sm text-gray-500 mt-1">
                     Weighted by hours
@@ -705,7 +652,7 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
           {/* Tabbed Interface */}
           <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             {/* Tab Headers */}
-            <div className="flex border-b border-gray-200">
+            <div className="flex flex-wrap border-b border-gray-200">
               <button
                 onClick={() => setActiveTab("overview")}
                 className={`flex items-center gap-2 px-6 py-4 text-sm font-semibold transition-colors relative ${
@@ -893,9 +840,10 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
                               onClick={() => handleStudentClick(student)}
                             >
                               <td className="px-4 py-3 text-sm">
-                                <div className="font-medium text-gray-900">
+                                <button type="button" className="text-left font-medium text-baylor-green hover:underline"
+                                  onClick={(event) => { event.stopPropagation(); handleStudentClick(student); }}>
                                   {student?.name || "Unknown Student"}
-                                </div>
+                                </button>
                                 <div className="text-xs text-gray-500">
                                   {student?.email || "No email on file"}
                                 </div>
@@ -913,12 +861,12 @@ const StudentWorkerAnalytics = ({ embedded = false }) => {
                                 {formatHoursValue(assignment.weeklyHours)} hrs
                               </td>
                               <td className="px-4 py-3 text-sm text-gray-700">
-                                {assignment.hourlyRateNumber
+                                {assignment.hourlyRateNumber != null
                                   ? `${formatCurrency(assignment.hourlyRateNumber)}/hr`
-                                  : assignment.hourlyRateDisplay || "—"}
+                                  : "Missing rate"}
                               </td>
                               <td className="px-4 py-3 text-sm text-gray-900 font-medium">
-                                {formatCurrency(assignment.weeklyPay)}
+                                {assignment.weeklyPay == null ? "—" : formatCurrency(assignment.weeklyPay)}
                               </td>
                               <td className="px-4 py-3 text-sm">
                                 <span

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import {
   X,
   User,
@@ -16,12 +16,8 @@ import TimelineVisualization from "./TimelineVisualization";
 import StatusBadge, { getStudentStatus } from "./StatusBadge";
 import Modal from "../shared/Modal";
 import ConfirmDialog from "../shared/ConfirmDialog";
-import {
-  calculateWeeklyHoursFromSchedule,
-  isStudentJobEnded,
-  parseHourlyRate,
-  parseStudentWorkerDate,
-} from "../../utils/studentWorkers";
+import { parseStudentWorkerDate } from "../../utils/studentWorkers";
+import { payrollPreview } from "./payrollPreview";
 import useStudentJobEditor from "../../hooks/useStudentJobEditor";
 import useStudentSave from "../../hooks/useStudentSave";
 
@@ -58,7 +54,7 @@ const StudentEditModal = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const {
-    editor, jobError, collectJobs, commitJob, startNewJob,
+    editor, draftJobs, jobError, collectJobs, commitJob, startNewJob,
     startEditingJob, changeDraft, cancelJob, removeJob,
   } = useStudentJobEditor(
     formData.jobs || [],
@@ -98,6 +94,8 @@ const StudentEditModal = ({
       }
     }
     setErrors(newErrors);
+    if (newErrors.name || newErrors.email) setActiveTab("basic");
+    else if (newErrors.endDate) setActiveTab("employment");
     return Object.keys(newErrors).length === 0;
   };
 
@@ -114,27 +112,7 @@ const StudentEditModal = ({
     }
   };
 
-  // Payroll covers current jobs only; ended jobs stay listed but don't count.
-  const stats = useMemo(() => {
-    const jobRows = (formData.jobs || []).map((job) => {
-      const hours = calculateWeeklyHoursFromSchedule(job.weeklySchedule);
-      return {
-        job,
-        hours,
-        pay: hours * parseHourlyRate(job.hourlyRate),
-        ended: isStudentJobEnded(job),
-      };
-    });
-    const current = jobRows.filter((row) => !row.ended);
-    return {
-      jobRows,
-      totalHours: current.reduce((sum, row) => sum + row.hours, 0),
-      weeklyPay: current.reduce((sum, row) => sum + row.pay, 0),
-      jobCount: current.length,
-      endedCount: jobRows.length - current.length,
-    };
-  }, [formData.jobs]);
-
+  const stats = payrollPreview(draftJobs);
   const currentStatus = getStudentStatus(formData);
 
   // Tab Render Functions
@@ -156,6 +134,7 @@ const StudentEditModal = ({
           </label>
           <input
             type="text"
+            aria-label="Full name"
             value={formData.name || ""}
             onChange={(e) => updateField("name", e.target.value)}
             className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-baylor-green focus:border-baylor-green ${
@@ -176,6 +155,7 @@ const StudentEditModal = ({
           </label>
           <input
             type="email"
+            aria-label="Email address"
             value={formData.email || ""}
             onChange={(e) => updateField("email", e.target.value)}
             className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-baylor-green focus:border-baylor-green ${
@@ -348,7 +328,7 @@ const StudentEditModal = ({
         <TimelineVisualization
           studentStartDate={formData.startDate}
           studentEndDate={formData.endDate}
-          jobs={formData.jobs || []}
+          jobs={draftJobs}
         />
       </div>
 
@@ -380,11 +360,16 @@ const StudentEditModal = ({
           Payroll Summary
         </h3>
         <p className="text-sm text-gray-600">
-          Estimated wages based on scheduled hours
+          {editor ? "Includes the unsaved job draft." : "Estimated wages based on scheduled hours."}
         </p>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      {stats.incomplete && (
+        <p role="status" className="text-sm text-amber-900">
+          Incomplete estimate. Jobs without hourly rates contribute hours only.
+        </p>
+      )}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="bg-baylor-green/10 rounded-lg p-4 text-center">
           <p className="text-3xl font-bold text-baylor-green">
             {stats.totalHours.toFixed(1)}
@@ -393,13 +378,13 @@ const StudentEditModal = ({
         </div>
         <div className="bg-baylor-green/10 rounded-lg p-4 text-center">
           <p className="text-3xl font-bold text-baylor-green">
-            ${stats.weeklyPay.toFixed(2)}
+            {stats.weekly}
           </p>
           <p className="text-sm text-gray-600">Weekly Pay</p>
         </div>
         <div className="bg-baylor-green/10 rounded-lg p-4 text-center">
           <p className="text-3xl font-bold text-baylor-green">
-            ${((stats.weeklyPay * 52) / 12).toFixed(2)}
+            {stats.monthly}
           </p>
           <p className="text-sm text-gray-600">Monthly Estimate</p>
         </div>
@@ -407,7 +392,7 @@ const StudentEditModal = ({
 
       <div className="mt-6">
         <h4 className="font-medium text-gray-900 mb-3">Job Breakdown</h4>
-        <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+        <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
           <table className="university-table">
             <thead>
               <tr>
@@ -418,7 +403,8 @@ const StudentEditModal = ({
               </tr>
             </thead>
             <tbody>
-              {stats.jobRows.map(({ job, hours, pay, ended }, idx) => {
+              {stats.rows.map((job, idx) => {
+                const { weeklyHours: hours, weeklyPay: pay, ended } = job;
                 return (
                   <tr key={idx} className={ended ? "text-gray-400" : undefined}>
                     <td className="table-cell font-medium">
@@ -426,11 +412,11 @@ const StudentEditModal = ({
                       {ended && " (ended)"}
                     </td>
                     <td className="table-cell">
-                      ${job.hourlyRate || "0.00"}/hr
+                      {job.hourlyRateDisplay ? job.hourlyRateDisplay + "/hr" : "Rate missing"}
                     </td>
                     <td className="table-cell">{hours.toFixed(1)} hrs</td>
                     <td className="table-cell font-medium">
-                      ${pay.toFixed(2)}
+                      {pay == null ? "—" : "$" + pay.toFixed(2)}
                     </td>
                   </tr>
                 );
@@ -492,6 +478,7 @@ const StudentEditModal = ({
               </button>
               <button
                 onClick={onClose}
+                aria-label="Close student editor"
                 className="p-2 text-white/80 hover:text-white hover:bg-white/20 rounded-full transition-colors"
               >
                 <X size={24} />
@@ -502,7 +489,7 @@ const StudentEditModal = ({
 
         {/* Summary Bar */}
         <div className="bg-gray-50 border-b border-gray-200 px-6 py-3">
-          <div className="flex items-center gap-6 text-sm">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
             <div className="flex items-center gap-2">
               <Clock size={16} className="text-baylor-green" />
               <span className="font-medium">
@@ -512,7 +499,8 @@ const StudentEditModal = ({
             <div className="flex items-center gap-2">
               <DollarSign size={16} className="text-baylor-green" />
               <span className="font-medium">
-                ${stats.weeklyPay.toFixed(2)}/week
+                {stats.weekly === "—" ? "Pay unavailable" : stats.weekly + "/week"}
+                {stats.incomplete && " (incomplete)"}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -532,17 +520,18 @@ const StudentEditModal = ({
           </div>
         </div>
 
-        <div className="flex flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
           {/* Sidebar Tabs */}
-          <div className="w-64 bg-gray-50 border-r border-gray-200 p-4">
-            <nav className="space-y-1">
+          <div className="shrink-0 bg-gray-50 border-r border-gray-200 p-2 md:w-60 md:p-4">
+            <nav aria-label="Student details" className="flex gap-1 overflow-x-auto md:flex-col">
               {TABS.map((tab) => {
                 const Icon = tab.icon;
                 return (
                   <button
                     key={tab.id}
+                    aria-pressed={activeTab === tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-colors ${
+                    className={`shrink-0 flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
                       activeTab === tab.id
                         ? "bg-baylor-green text-white"
                         : "text-gray-700 hover:bg-gray-200"
@@ -556,7 +545,7 @@ const StudentEditModal = ({
             </nav>
 
             {/* Quick Actions */}
-            <div className="mt-8 pt-6 border-t border-gray-200">
+            <div className="hidden md:block mt-8 pt-6 border-t border-gray-200">
               <p className="text-xs font-semibold text-gray-500 uppercase mb-3">
                 Quick Actions
               </p>
@@ -580,7 +569,7 @@ const StudentEditModal = ({
           </div>
 
           {/* Content Area */}
-          <div className="flex-1 overflow-y-auto p-6">
+          <div className="min-w-0 flex-1 overflow-y-auto p-3 md:p-6">
             {activeTab === "basic" && renderBasicInfoTab()}
             {activeTab === "jobs" && renderJobsTab()}
             {activeTab === "employment" && renderEmploymentTab()}

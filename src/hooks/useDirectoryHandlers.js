@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { trackFailure } from '../utils/activityTracking';
 
 const INLINE_INPUT_MIN_WIDTH = {
@@ -63,27 +63,39 @@ function useDirectoryHandlers({
         resetEditState();
     }, [resetEditState]);
 
-    const handleSave = useCallback(async () => {
-        const validationErrors = validate(editFormData);
-        if (Object.keys(validationErrors).length > 0) {
+    const saving = useRef(false);
+    const [isSaving, setIsSaving] = useState(false);
+
+    const submit = useCallback(async (record, original, reset) => {
+        if (saving.current) return false;
+        const validationErrors = validate(record);
+        if (Object.keys(validationErrors).length) {
             setErrors(validationErrors);
             return false;
         }
-
-        const originalData = data.find(r => r.id === editingId);
-        const payload = preparePayload(editFormData);
-
+        saving.current = true;
+        setIsSaving(true);
         try {
-            await onUpdate(payload, originalData);
-            resetEditState();
+            const saved = await onUpdate(preparePayload(record), original);
+            if (saved === false) {
+                setErrors({ general: 'Save failed. Your changes are still here. Please try again.' });
+                return false;
+            }
+            reset();
             return true;
         } catch (error) {
-            console.error('Error saving record:', error);
             trackFailure('directory_save', error);
-            setErrors({ general: 'Failed to save. Please try again.' });
+            setErrors({ general: 'Save failed. Your changes are still here. Please try again.' });
             return false;
+        } finally {
+            saving.current = false;
+            setIsSaving(false);
         }
-    }, [editFormData, editingId, data, validate, preparePayload, onUpdate, resetEditState, setErrors]);
+    }, [onUpdate, preparePayload, setErrors, validate]);
+
+    const handleSave = useCallback(() =>
+        submit(editFormData, data.find(r => r.id === editingId), resetEditState),
+    [submit, data, editFormData, editingId, resetEditState]);
 
     // Form change handler
     const handleChange = useCallback((e) => {
@@ -95,9 +107,8 @@ function useDirectoryHandlers({
             finalValue = finalValue.replace(/\D/g, '');
         }
 
-        // Baylor ID formatting (9 digits max)
         if (name === 'baylorId') {
-            finalValue = finalValue.replace(/\D/g, '').slice(0, 9);
+            finalValue = finalValue.trim();
         }
 
         const newFormData = {
@@ -134,7 +145,7 @@ function useDirectoryHandlers({
         }
 
         if (name === 'baylorId') {
-            finalValue = finalValue.replace(/\D/g, '').slice(0, 9);
+            finalValue = finalValue.trim();
         }
 
         setNewRecord(prev => {
@@ -152,26 +163,9 @@ function useDirectoryHandlers({
         }
     }, [newRecord, setNewRecord, errors, validate, setErrors]);
 
-    const handleCreateSave = useCallback(async () => {
-        const validationErrors = validate(newRecord);
-        if (Object.keys(validationErrors).length > 0) {
-            setErrors(validationErrors);
-            return false;
-        }
-
-        const payload = preparePayload(newRecord);
-
-        try {
-            await onUpdate(payload);
-            resetCreateState();
-            return true;
-        } catch (error) {
-            console.error('Error creating record:', error);
-            trackFailure('directory_save', error);
-            setErrors({ general: 'Failed to create. Please try again.' });
-            return false;
-        }
-    }, [newRecord, validate, preparePayload, onUpdate, resetCreateState, setErrors]);
+    const handleCreateSave = useCallback(() =>
+        submit(newRecord, undefined, resetCreateState),
+    [newRecord, submit, resetCreateState]);
 
     // Sort handler
     const handleSort = useCallback((key) => {
@@ -263,6 +257,7 @@ function useDirectoryHandlers({
     }, [errors]);
 
     return {
+        isSaving,
         // Edit handlers
         handleEdit,
         handleCancel,

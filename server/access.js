@@ -187,6 +187,7 @@ export async function runAccess({ db, auth, actor, input }) {
         throw new AccessError(409, "This address already has a current invitation.");
       }
       const version = randomUUID();
+      const expiresAt = Timestamp.fromMillis(Date.now() + 7 * 86400000);
       tx.set(ref, {
         email: address,
         by: actor.uid,
@@ -194,10 +195,10 @@ export async function runAccess({ db, auth, actor, input }) {
         version,
         grant: owner ? null : profile.approverGrant,
         createdAt: now(),
-        expiresAt: Timestamp.fromMillis(Date.now() + 7 * 86400000),
+        expiresAt,
       });
       audit("invited", address);
-      return { state: "invited", inviteId: ref.id };
+      return { state: "invited", inviteId: ref.id, expiresAt:expiresAt.toMillis() };
     }
 
     const uid = id(input.uid);

@@ -60,13 +60,13 @@ const UniversalDirectory = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-gray-200 rounded-lg shadow-sm p-6">
+      <div className="min-w-0 bg-white border border-gray-200 rounded-lg shadow-sm p-3 sm:p-6">
         <div className="flex flex-wrap justify-between items-center gap-x-4 gap-y-3 mb-4 pb-2 border-b border-gray-200">
-          <h2 className="text-xl font-serif font-semibold text-baylor-green flex items-center whitespace-nowrap">
+          <h2 className="text-lg sm:text-xl font-serif font-semibold text-baylor-green flex items-center">
             {Icon && <Icon className="mr-2 text-baylor-gold" size={20} />}
             {title || `${type[0].toUpperCase()}${type.slice(1)} Directory`} ({count}{resolvedCountLabel ? ` ${resolvedCountLabel}` : ''})
           </h2>
-          <div className="flex flex-wrap items-center justify-end gap-4">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3 sm:justify-end">
             {leadingActions}
             {showNameToggle && (
               <NameSortToggle

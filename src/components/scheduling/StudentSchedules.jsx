@@ -1,3 +1,4 @@
+import { useAuth } from "../../contexts/AuthContext";
 import { useMemo, useState, useEffect } from "react";
 import {
   Calendar,
@@ -121,6 +122,7 @@ function layoutEventsForDay(events) {
 const StudentSchedules = ({ embedded = false }) => {
   const { studentData = [], selectedSemesterMeta } = useData();
   const { loadPeople } = usePeople();
+  const uid = useAuth()?.user?.uid;
 
   const [selectedBuildings, setSelectedBuildings] = useState([]);
   const [selectedJobTitles, setSelectedJobTitles] = useState([]);
@@ -233,17 +235,10 @@ const StudentSchedules = ({ embedded = false }) => {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           {embedded ? (
-            <h2 className="text-xl font-semibold text-gray-900 mb-1">
-              Student Worker Schedules
-            </h2>
+            <h2 className="text-lg font-semibold text-gray-900">{semesterLabel || "Weekly schedules"}</h2>
           ) : (
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">
-              Student Worker Schedules
-            </h1>
+            <h1 className="text-2xl font-bold text-gray-900">Student Worker Schedules</h1>
           )}
-          <p className="text-gray-600">
-            Review student worker assignments and availability
-          </p>
         </div>
         <button
           onClick={() => setIsSignDialogOpen(true)}
@@ -257,14 +252,10 @@ const StudentSchedules = ({ embedded = false }) => {
 
       {/* Filters */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-visible relative z-20">
-        <div
-          role="button"
-          tabIndex={0}
+        <button
+          type="button"
+          aria-expanded={filtersExpanded}
           onClick={() => setFiltersExpanded(!filtersExpanded)}
-          onKeyDown={(e) =>
-            (e.key === "Enter" || e.key === " ") &&
-            setFiltersExpanded(!filtersExpanded)
-          }
           className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50 cursor-pointer"
         >
           <div className="flex items-center gap-3">
@@ -285,7 +276,7 @@ const StudentSchedules = ({ embedded = false }) => {
           ) : (
             <ChevronDown size={20} className="text-gray-500" />
           )}
-        </div>
+        </button>
 
         {filtersExpanded && (
           <div className="px-5 pb-5 pt-2 border-t border-gray-100 space-y-4">
@@ -355,6 +346,7 @@ const StudentSchedules = ({ embedded = false }) => {
       <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
         <div className="flex border-b border-gray-200 no-print">
           <button
+            aria-pressed={activeTab === "calendar"}
             onClick={() => setActiveTab("calendar")}
             className={`flex items-center gap-2 px-6 py-4 text-sm font-semibold relative ${activeTab === "calendar" ? "text-baylor-green bg-baylor-green/5" : "text-gray-600 hover:text-baylor-green hover:bg-gray-50"}`}
           >
@@ -365,6 +357,7 @@ const StudentSchedules = ({ embedded = false }) => {
             )}
           </button>
           <button
+            aria-pressed={activeTab === "list"}
             onClick={() => setActiveTab("list")}
             className={`flex items-center gap-2 px-6 py-4 text-sm font-semibold relative ${activeTab === "list" ? "text-baylor-green bg-baylor-green/5" : "text-gray-600 hover:text-baylor-green hover:bg-gray-50"}`}
           >
@@ -465,7 +458,7 @@ const StudentSchedules = ({ embedded = false }) => {
                           (_, i) => (
                             <div
                               key={i}
-                              className="border-b border-gray-100 text-2xs text-gray-500 text-right pr-1 flex items-start justify-end"
+                              className="border-b border-gray-100 text-2xs text-gray-700 text-right pr-1 flex items-start justify-end"
                               style={{ height: `${HOUR_HEIGHT}px` }}
                             >
                               <span className="mt-[-0.5em]">
@@ -528,9 +521,10 @@ const StudentSchedules = ({ embedded = false }) => {
                                 (event.column / event.totalColumns) * 100;
 
                               return (
-                                <div
+                                <button
+                                  type="button"
                                   key={`${event.student.id}-${idx}`}
-                                  className="absolute rounded shadow-sm cursor-pointer hover:shadow-md hover:z-20 transition-shadow overflow-hidden"
+                                  className="absolute text-left rounded shadow-sm cursor-pointer hover:shadow-md hover:z-20 transition-shadow overflow-hidden"
                                   style={{
                                     top: `${top}px`,
                                     height: `${height}px`,
@@ -546,8 +540,7 @@ const StudentSchedules = ({ embedded = false }) => {
                                 >
                                   <div className="px-1.5 py-0.5 h-full flex flex-col justify-center overflow-hidden">
                                     <div
-                                      className="font-semibold text-xs leading-tight"
-                                      style={{ color: color.text }}
+                                      className="font-semibold text-xs leading-tight text-gray-900"
                                     >
                                       {event.student.name}
                                     </div>
@@ -557,12 +550,12 @@ const StudentSchedules = ({ embedded = false }) => {
                                     </div>
                                     {height > 44 &&
                                       event.assignment.jobTitle && (
-                                        <div className="text-2xs text-gray-500 leading-tight truncate">
+                                        <div className="text-2xs text-gray-700 leading-tight truncate">
                                           {event.assignment.jobTitle}
                                         </div>
                                       )}
                                   </div>
-                                </div>
+                                </button>
                               );
                             })}
                           </div>
@@ -591,9 +584,10 @@ const StudentSchedules = ({ embedded = false }) => {
                     {filteredStudents.map((student) => {
                       const color = getColorForKey(student.id);
                       return (
-                        <div
+                        <button
+                          type="button"
                           key={student.id}
-                          className="bg-white border border-gray-200 rounded-lg overflow-hidden hover:shadow-md cursor-pointer"
+                          className="bg-white text-left border border-gray-200 rounded-lg overflow-hidden hover:shadow-md cursor-pointer"
                           style={{
                             borderLeftWidth: "4px",
                             borderLeftColor: color.border,
@@ -672,7 +666,7 @@ const StudentSchedules = ({ embedded = false }) => {
                               )}
                             </div>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -688,6 +682,8 @@ const StudentSchedules = ({ embedded = false }) => {
           person={selectedStudentForCard}
           onClose={() => setSelectedStudentForCard(null)}
           personType="student"
+          showStudentSchedule
+          studentAssignments={selectedStudentForCard.visibleAssignments}
         />
       )}
 
@@ -698,6 +694,9 @@ const StudentSchedules = ({ embedded = false }) => {
       />
 
       <StudentScheduleSignDialog
+        key={uid}
+        uid={uid}
+        includeInactive={includeInactive}
         isOpen={isSignDialogOpen}
         onClose={() => setIsSignDialogOpen(false)}
         scheduledStudents={scheduledStudents}

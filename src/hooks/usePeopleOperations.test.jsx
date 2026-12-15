@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   updateDoc: vi.fn(),
   setDoc: vi.fn(),
   getDoc: vi.fn(),
+  getDocs: vi.fn(),
   loadPrograms: vi.fn(),
   loadPeople: vi.fn(),
   logUpdate: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock("firebase/firestore", () => ({
   deleteField: vi.fn(),
   doc: mocks.doc,
   getDoc: mocks.getDoc,
-  getDocs: vi.fn(),
+  getDocs: mocks.getDocs,
   query: vi.fn(),
   setDoc: mocks.setDoc,
   updateDoc: mocks.updateDoc,
@@ -187,5 +188,63 @@ describe("student save outcomes", () => {
     expect(saved).toMatchObject({ id: student.id, refreshFailed: true });
     expect(mocks.updateDoc).toHaveBeenCalledTimes(1);
     expect(mocks.showNotification).toHaveBeenCalledWith("warning", "Student Saved", expect.stringContaining("refresh"));
+  });
+});
+
+describe("directory save outcomes", () => {
+  const person = { id: "staff", name: "Test Person", email: "example@example.edu", roles: ["staff"] };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.rawPeople = [person];
+    mocks.updateDoc.mockResolvedValue(undefined);
+    mocks.loadPeople.mockResolvedValue(true);
+    mocks.getDocs.mockResolvedValue({ docs: [] });
+  });
+  afterEach(cleanup);
+
+  it.each(["handleStaffUpdate", "handleFacultyUpdate"])("returns a failed %s write to the draft", async (method) => {
+    const { result } = renderHook(() => usePeopleOperations());
+    mocks.updateDoc.mockRejectedValueOnce(new Error("Offline"));
+    expect(await result.current[method](person)).toBe(false);
+    expect(mocks.loadPeople).not.toHaveBeenCalled();
+    expect(await result.current[method]({ name: "No Identifier" })).toBe(false);
+    expect(mocks.setDoc).not.toHaveBeenCalled();
+    expect(mocks.showNotification.mock.calls.some(([type]) => type === "success")).toBe(false);
+  });
+
+  it.each(["handleStaffUpdate", "handleFacultyUpdate"])("keeps a confirmed %s save when refresh fails", async (method) => {
+    const { result } = renderHook(() => usePeopleOperations());
+    mocks.loadPeople.mockRejectedValueOnce(new Error("Refresh offline"));
+    expect(await result.current[method](person)).toBe(true);
+    expect(mocks.updateDoc).toHaveBeenCalledTimes(1);
+    expect(mocks.showNotification).toHaveBeenCalledWith("warning", "Changes saved", expect.stringContaining("refresh"));
+  });
+
+  it("rejects malformed IDs and implicit removal before writing", async () => {
+    const { result } = renderHook(() => usePeopleOperations());
+    for (const invalid of [null, "0123456789", "foo123456789"]) {
+      await expect(result.current.handleBaylorIdUpdate(person.id, invalid)).rejects.toThrow("9 digits");
+    }
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    expect(mocks.getDoc).not.toHaveBeenCalled();
+  });
+
+  it("updates the existing identity keys when correcting an ID", async () => {
+    mocks.getDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({
+        ...person, baylorId: "123456789", identityKey: "baylor:123456789",
+        identityKeys: ["baylor:123456789", "other"], identitySource: "baylor",
+      }),
+    });
+    const { result } = renderHook(() => usePeopleOperations());
+    await result.current.handleBaylorIdUpdate(person.id, "012345678");
+    expect(mocks.updateDoc).toHaveBeenCalledWith(
+      "db/people/staff",
+      expect.objectContaining({
+        baylorId: "012345678", "externalIds.baylorId": "012345678",
+        identityKey: "baylor:012345678", identityKeys: ["baylor:012345678", "other"],
+      }),
+    );
   });
 });

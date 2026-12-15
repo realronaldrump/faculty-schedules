@@ -436,3 +436,14 @@ describe("findPersonMatch", () => {
     expect(result.person.id).toBe("person_a");
   });
 });
+
+it("does not convert an existing staff contact into faculty when linking a directory CSV",()=>{
+  const updates=buildLinkedPersonResolutionUpdates(
+    {id:"staff",roles:["staff"],firstName:"Test",lastName:"Staff",email:"sample@example.com",phone:"5551234567",isActive:false},
+    {roles:["faculty"],email:"sample@example.com",phone:"5551111111",isActive:true},
+    "directory"
+  );
+  expect(updates.roles).toBeUndefined();
+  expect(updates.isActive).toBeUndefined();
+  expect(updates.phone).toBe("5551111111");
+});

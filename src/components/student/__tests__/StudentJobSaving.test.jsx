@@ -161,6 +161,26 @@ describe("student job drafts and persistence", () => {
     expect(onSave.mock.calls[0][0].jobs[0].startDate).toBe(toLocalISODate());
   });
 
+  it("uses the open job draft for payroll and flags hours without a rate", () => {
+    const weeklySchedule = [{ day: "M", start: "09:00", end: "11:00" }];
+    const jobs = [
+      { jobTitle: "Front Desk", hourlyRate: "10", weeklySchedule },
+      { jobTitle: "Unpriced", hourlyRate: "", weeklySchedule },
+    ];
+    render(<StudentEditModal student={{ ...student, jobs }} onSave={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Jobs & Schedule" }));
+    fireEvent.click(screen.getAllByTitle("Edit")[0]);
+    enterJob("Changed title");
+    fireEvent.click(screen.getByRole("button", { name: "Payroll" }));
+    expect(screen.getByText("Changed title")).toBeInTheDocument();
+    expect(screen.getByText("$25.00/week (incomplete)")).toBeInTheDocument();
+    expect(screen.getByText("Rate missing")).toBeInTheDocument();
+    expect(screen.getByText("4.0 hrs/week")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Jobs & Schedule" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
+    expect(screen.getByText("$20.00/week (incomplete)")).toBeInTheDocument();
+  });
+
   it("leaves ended jobs out of the weekly hours and pay totals", () => {
     const shift = [{ day: "M", start: "09:00", end: "12:00" }];
     const withJobs = {

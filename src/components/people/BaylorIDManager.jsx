@@ -14,6 +14,7 @@ import FacultyContactCard from "../FacultyContactCard";
 import ConfirmDialog from "../shared/ConfirmDialog";
 import { usePeople } from "../../contexts/PeopleContext";
 import { usePeopleOperations } from "../../hooks";
+import { validateBaylorIdDraft } from "../../utils/directoryUtils";
 import { hasRole } from "../../utils/peopleUtils";
 import { downloadCSVFile } from "../../utils/csvUtils";
 import { toLocalISODate } from "../../utils/timeUtils";
@@ -50,6 +51,7 @@ const BaylorIDManager = ({ embedded = false }) => {
   const [baylorIdDraft, setBaylorIdDraft] = useState("");
   const [error, setError] = useState("");
   const [removeTarget, setRemoveTarget] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const [selectedPersonForCard, setSelectedPersonForCard] = useState(null);
   const [sortConfig, setSortConfig] = useState({
@@ -143,41 +145,27 @@ const BaylorIDManager = ({ embedded = false }) => {
     setError("");
   }, []);
 
-  const validateId = useCallback((value, person) => {
-    const digits = value.replace(/\D/g, "");
-    if (!digits) {
-      return getBaylorId(person) ? "" : "Baylor ID must be 9 digits.";
-    }
-    if (digits.length !== 9) return "Baylor ID must be exactly 9 digits";
-    return "";
-  }, [getBaylorId]);
-
   const saveId = useCallback(async (person) => {
-    const validation = validateId(baylorIdDraft, person);
+    if (isSaving) return;
+    if (!baylorIdDraft && getBaylorId(person)) {
+      setRemoveTarget(person);
+      return;
+    }
+    const validation = validateBaylorIdDraft(baylorIdDraft);
     if (validation) {
       setError(validation);
       return;
     }
-    const cleanedId = baylorIdDraft.replace(/\D/g, "");
-    const shouldRemove = !cleanedId && Boolean(getBaylorId(person));
+    setIsSaving(true);
     try {
-      if (shouldRemove) {
-        await handleBaylorIdUpdate(person.id, null, { remove: true });
-      } else {
-        await handleBaylorIdUpdate(person.id, cleanedId);
-      }
-      setEditingId(null);
-      setBaylorIdDraft("");
-      setError("");
+      await handleBaylorIdUpdate(person.id, baylorIdDraft);
+      cancelEdit();
     } catch (e) {
       setError(e?.message || "Failed to save.");
+    } finally {
+      setIsSaving(false);
     }
-  }, [
-    baylorIdDraft,
-    getBaylorId,
-    handleBaylorIdUpdate,
-    validateId,
-  ]);
+  }, [isSaving, baylorIdDraft, getBaylorId, handleBaylorIdUpdate, cancelEdit]);
 
   const confirmRemoveId = async () => {
     if (!removeTarget) return;
@@ -225,12 +213,13 @@ const BaylorIDManager = ({ embedded = false }) => {
         label: "Name",
         render: (person) => (
           <div>
-            <div
+            <button
+              type="button"
               className="text-gray-900 font-medium cursor-pointer hover:text-baylor-green transition-colors"
               onClick={() => setSelectedPersonForCard(person)}
             >
               {person.name || "-"}
-            </div>
+            </button>
             <div className="text-xs text-gray-500">{person.email || ""}</div>
           </div>
         ),
@@ -271,16 +260,25 @@ const BaylorIDManager = ({ embedded = false }) => {
               <div>
                 <input
                   value={baylorIdDraft}
-                  onChange={(e) => {
-                    const v = e.target.value.replace(/\D/g, "").slice(0, 9);
-                    setBaylorIdDraft(v);
-                    if (error) setError("");
+                  aria-label={"Baylor ID for " + (person.name || person.email)}
+                  aria-invalid={Boolean(error)}
+                  inputMode="numeric"
+                  autoFocus
+                  disabled={isSaving}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") saveId(person);
+                    if (event.key === "Escape") cancelEdit();
+                  }}
+                  onChange={(event) => {
+                    const value = event.target.value.trim();
+                    setBaylorIdDraft(value);
+                    setError(value && (value.length > 9 || /\D/.test(value)) ? validateBaylorIdDraft(value) : "");
                   }}
                   placeholder="9 digits"
                   className={`w-48 p-2 border rounded ${error ? "border-red-500" : "border-gray-300"}`}
                 />
                 {error && (
-                  <div className="flex items-center gap-1 text-red-600 text-xs mt-1">
+                  <div role="alert" className="flex items-center gap-1 text-red-600 text-xs mt-1">
                     <AlertCircle size={12} />
                     {error}
                   </div>
@@ -304,7 +302,7 @@ const BaylorIDManager = ({ embedded = false }) => {
         },
       },
     ],
-    [editingId, baylorIdDraft, error, getBaylorId],
+    [editingId, baylorIdDraft, error, getBaylorId, saveId, cancelEdit, isSaving],
   );
 
   // Actions column renderer
@@ -315,6 +313,7 @@ const BaylorIDManager = ({ embedded = false }) => {
         return (
           <div className="flex gap-1 justify-end">
             <button
+              disabled={isSaving}
               onClick={() => saveId(person)}
               className="p-2 text-baylor-green hover:bg-baylor-green/10 rounded-full"
               title="Save"
@@ -323,6 +322,7 @@ const BaylorIDManager = ({ embedded = false }) => {
               <Save size={16} />
             </button>
             <button
+              disabled={isSaving}
               onClick={cancelEdit}
               className="p-2 text-red-600 hover:bg-red-100 rounded-full"
               title="Cancel"
@@ -337,6 +337,7 @@ const BaylorIDManager = ({ embedded = false }) => {
       return (
         <div className="flex gap-1 justify-end">
           <button
+            disabled={isSaving}
             onClick={() => startEdit(person)}
             className="p-2 text-baylor-green hover:bg-baylor-green/10 rounded-full"
             title={getBaylorId(person) ? "Edit Baylor ID" : "Add Baylor ID"}
@@ -346,6 +347,7 @@ const BaylorIDManager = ({ embedded = false }) => {
           </button>
           {getBaylorId(person) && (
             <button
+              disabled={isSaving}
               onClick={() => setRemoveTarget(person)}
               className="p-2 text-red-600 hover:bg-red-100 rounded-full"
               title="Permanently remove Baylor ID"
@@ -356,7 +358,7 @@ const BaylorIDManager = ({ embedded = false }) => {
         </div>
       );
     },
-    [cancelEdit, editingId, getBaylorId, saveId, startEdit],
+    [cancelEdit, editingId, getBaylorId, saveId, startEdit, isSaving],
   );
 
   // Filter content for the collapsible panel

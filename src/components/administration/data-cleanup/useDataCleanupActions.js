@@ -16,10 +16,7 @@ import {
   previewBaylorIdOptionalityCleanup,
   applyBaylorIdOptionalityCleanup,
 } from "../../../utils/dataHygiene";
-import {
-  findOrphanedImportedData,
-  cleanupOrphanedImportedData,
-} from "../../../utils/import/core";
+import { reviewImportedItems } from "../../../utils/import/import-review";
 import {
   previewDirectorMigration,
   applyDirectorMigration,
@@ -49,7 +46,7 @@ const getPostCleanupCounts = (scanResult) => {
   };
 };
 
-const useDataCleanupActions = ({ showNotification } = {}) => {
+const useDataCleanupActions = ({ showNotification, isOwner = false } = {}) => {
   const [activeStep, setActiveStep] = useState(1);
   const [scanResult, setScanResult] = useState(null);
   const [safeFixResult, setSafeFixResult] = useState(null);
@@ -86,11 +83,9 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
   const [isApplyingDirectorMigration, setIsApplyingDirectorMigration] =
     useState(false);
 
-  const [orphanTermFilter, setOrphanTermFilter] = useState("");
-  const [orphanScan, setOrphanScan] = useState(null);
-  const [orphanCleanupResult, setOrphanCleanupResult] = useState(null);
-  const [isScanningOrphans, setIsScanningOrphans] = useState(false);
-  const [isApplyingOrphanCleanup, setIsApplyingOrphanCleanup] = useState(false);
+  const [reviewTerm, setReviewTerm] = useState("");
+  const [importReview, setImportReview] = useState(null);
+  const [isReviewingImports, setIsReviewingImports] = useState(false);
 
   const [baylorIdCleanupPreview, setBaylorIdCleanupPreview] = useState(null);
   const [baylorIdCleanupReport, setBaylorIdCleanupReport] = useState(null);
@@ -113,8 +108,6 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
     () => getSafeFixableCount(scanResult),
     [scanResult],
   );
-
-  const orphanTotal = useMemo(() => Number(orphanScan?.total || 0), [orphanScan]);
 
   const refreshScanResult = async () => {
     const refreshed = await scanDataHealth();
@@ -211,7 +204,7 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
       const errorCount = errors.length;
       const firstError = errorCount > 0 ? String(errors[0] || "").trim() : "";
 
-      if (remainingRoutine === 0) {
+      if (remainingRoutine === 0 && errorCount === 0) {
         notify(
           showNotification,
           "success",
@@ -224,7 +217,7 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
         );
       } else {
         const summaryParts = [
-          `Cleanup ran, but ${remainingRoutine} routine item${
+          remainingRoutine === 0 ? "Review the cleanup notes." : `Cleanup ran, but ${remainingRoutine} routine item${
             remainingRoutine === 1 ? " is" : "s are"
           } still showing.`,
         ];
@@ -475,11 +468,12 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
   };
 
   const runBaseline = async () => {
+    if (!isOwner || !baselinePreviewReport) return null;
     setIsRunningBaseline(true);
     try {
       const report = await runHistoricalBaselineBackfill();
       setBaselineReport(report);
-      setBaselinePreviewReport(report);
+      setBaselinePreviewReport(null);
       notify(
         showNotification,
         "success",
@@ -501,6 +495,8 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
   };
 
   const loadBaselinePreview = async () => {
+    if (!isOwner) return null;
+    setBaselinePreviewReport(null);
     setIsLoadingBaselinePreview(true);
     try {
       const preview = await previewHistoricalBaselineBackfill();
@@ -519,7 +515,7 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
         "Full Data Refresh Preview Could Not Finish",
         error?.message || "Failed to preview full data refresh.",
       );
-      throw error;
+      return null;
     } finally {
       setIsLoadingBaselinePreview(false);
     }
@@ -532,6 +528,7 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
   };
 
   const loadTermRepairPreview = async () => {
+    if (!isOwner) return null;
     const normalized = termCode.trim();
     if (!normalized) {
       notify(
@@ -543,6 +540,7 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
       return null;
     }
 
+    setTermRepairPreviewReport(null);
     setIsLoadingTermRepairPreview(true);
     try {
       const preview = await previewPostImportCleanup({ termCode: normalized });
@@ -561,13 +559,14 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
         "Semester Preview Could Not Finish",
         error?.message || "Failed to preview the semester refresh.",
       );
-      throw error;
+      return null;
     } finally {
       setIsLoadingTermRepairPreview(false);
     }
   };
 
   const runTermRepair = async () => {
+    if (!isOwner || !termRepairPreviewReport) return null;
     const normalized = termCode.trim();
     if (!normalized) {
       notify(
@@ -583,7 +582,7 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
     try {
       const report = await runPostImportCleanup({ termCode: normalized });
       setTermRepairReport(report);
-      setTermRepairPreviewReport(report);
+      setTermRepairPreviewReport(null);
       notify(
         showNotification,
         "success",
@@ -605,6 +604,8 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
   };
 
   const loadLocationPreview = async () => {
+    if (!isOwner) return null;
+    setLocationPreview(null);
     setIsLoadingLocationPreview(true);
     try {
       const preview = await previewLocationMigration();
@@ -624,17 +625,19 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
         "Room Link Preview Could Not Finish",
         error?.message || "Could not preview room link updates.",
       );
-      throw error;
+      return null;
     } finally {
       setIsLoadingLocationPreview(false);
     }
   };
 
   const applyLocationChanges = async () => {
+    if (!isOwner || !locationPreview) return null;
     setIsApplyingLocationMigration(true);
     try {
       const report = await applyLocationMigration();
       setLocationApplyReport(report);
+      setLocationPreview(null);
       notify(
         showNotification,
         "success",
@@ -656,6 +659,8 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
   };
 
   const loadDirectorMigrationPreview = async () => {
+    if (!isOwner) return null;
+    setDirectorMigrationPreview(null);
     setIsLoadingDirectorMigrationPreview(true);
     try {
       const plan = await previewDirectorMigration();
@@ -675,13 +680,14 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
         "Director Migration Preview Could Not Finish",
         error?.message || "Could not preview the director migration.",
       );
-      throw error;
+      return null;
     } finally {
       setIsLoadingDirectorMigrationPreview(false);
     }
   };
 
   const applyDirectorMigrationChanges = async () => {
+    if (!isOwner || !directorMigrationPreview) return null;
     setIsApplyingDirectorMigration(true);
     try {
       const report = await applyDirectorMigration();
@@ -707,87 +713,52 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
     }
   };
 
-  const updateOrphanTermFilter = (value) => {
-    setOrphanTermFilter(value);
-    setOrphanScan(null);
-    setOrphanCleanupResult(null);
+  const updateReviewTerm = (value) => {
+    setReviewTerm(value);
+    setImportReview(null);
   };
 
-  const scanOrphans = async () => {
-    const normalizedTerm = orphanTermFilter.trim();
+  const reviewImports = async () => {
+    if (!isOwner) return null;
+    const normalizedTerm = reviewTerm.trim();
     if (!normalizedTerm) {
       notify(
         showNotification,
         "warning",
         "Semester Required",
-        "Choose a semester before checking for unused imported items.",
+        "Choose a semester to review.",
       );
       return null;
     }
 
-    setIsScanningOrphans(true);
+    setImportReview(null);
+    setIsReviewingImports(true);
     try {
-      const report = await findOrphanedImportedData(normalizedTerm);
-      setOrphanScan(report);
-      setOrphanCleanupResult(null);
+      const report = await reviewImportedItems(normalizedTerm);
+      setImportReview(report);
       notify(
         showNotification,
         "success",
-        "Unused Imported Items Check Complete",
-        `Found ${report?.total || 0} unused imported item${(report?.total || 0) === 1 ? "" : "s"}.`,
+        "Review complete",
+        `Reviewed ${pluralize(report.sections, "section")} for ${report.term}.`,
       );
       return report;
     } catch (error) {
       notify(
         showNotification,
         "error",
-        "Unused Imported Items Check Could Not Finish",
-        error?.message || "Could not check for unused imported items.",
-      );
-      throw error;
-    } finally {
-      setIsScanningOrphans(false);
-    }
-  };
-
-  const applyOrphanCleanup = async () => {
-    if (!orphanScan || orphanTotal === 0) {
-      notify(
-        showNotification,
-        "info",
-        "No Unused Items Found",
-        "There are no unused imported items to remove for this semester.",
+        "Review failed",
+        error?.message || "Could not review this semester.",
       );
       return null;
-    }
-
-    setIsApplyingOrphanCleanup(true);
-    try {
-      const result = await cleanupOrphanedImportedData(orphanScan, true);
-      setOrphanCleanupResult(result);
-      notify(
-        showNotification,
-        "success",
-        "Unused Imported Items Removed",
-        `Removed ${result?.deleted || 0} unused imported item${(result?.deleted || 0) === 1 ? "" : "s"}.`,
-      );
-      const refreshed = await findOrphanedImportedData(orphanTermFilter.trim());
-      setOrphanScan(refreshed);
-      return result;
-    } catch (error) {
-      notify(
-        showNotification,
-        "error",
-        "Unused Imported Items Could Not Be Removed",
-        error?.message || "Failed to remove unused imported items.",
-      );
-      throw error;
     } finally {
-      setIsApplyingOrphanCleanup(false);
+      setIsReviewingImports(false);
     }
   };
 
   const loadBaylorIdCleanupPreview = async () => {
+    if (!isOwner) return null;
+    setBaylorIdCleanupPreview(null);
     setIsLoadingBaylorIdCleanupPreview(true);
     try {
       const preview = await previewBaylorIdOptionalityCleanup();
@@ -809,18 +780,19 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
         "Baylor ID Cleanup Preview Could Not Finish",
         error?.message || "Could not preview Baylor ID cleanup.",
       );
-      throw error;
+      return null;
     } finally {
       setIsLoadingBaylorIdCleanupPreview(false);
     }
   };
 
   const applyBaylorIdCleanup = async () => {
+    if (!isOwner || !baylorIdCleanupPreview) return null;
     setIsApplyingBaylorIdCleanup(true);
     try {
       const report = await applyBaylorIdOptionalityCleanup();
       setBaylorIdCleanupReport(report);
-      setBaylorIdCleanupPreview(report);
+      setBaylorIdCleanupPreview(null);
       notify(
         showNotification,
         "success",
@@ -875,12 +847,9 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
     directorMigrationReport,
     isLoadingDirectorMigrationPreview,
     isApplyingDirectorMigration,
-    orphanTermFilter,
-    orphanScan,
-    orphanCleanupResult,
-    orphanTotal,
-    isScanningOrphans,
-    isApplyingOrphanCleanup,
+    reviewTerm,
+    importReview,
+    isReviewingImports,
     baylorIdCleanupPreview,
     baylorIdCleanupReport,
     isLoadingBaylorIdCleanupPreview,
@@ -905,9 +874,8 @@ const useDataCleanupActions = ({ showNotification } = {}) => {
     applyLocationChanges,
     loadDirectorMigrationPreview,
     applyDirectorMigrationChanges,
-    setOrphanTermFilter: updateOrphanTermFilter,
-    scanOrphans,
-    applyOrphanCleanup,
+    setReviewTerm: updateReviewTerm,
+    reviewImports,
     loadBaylorIdCleanupPreview,
     applyBaylorIdCleanup,
   };

@@ -38,15 +38,15 @@ const roomCapacityFor = (roomLabel, capacityByLabel) => {
   if (!roomLabel || !capacityByLabel) return null;
   const rooms = splitMultiRoom(roomLabel);
   let total = 0;
-  let found = false;
+  let found = 0;
   rooms.forEach((r) => {
     const cap = capacityByLabel.get(r.toString().trim().toLowerCase());
     if (Number.isFinite(cap)) {
       total += cap;
-      found = true;
+      found++;
     }
   });
-  return found ? total : null;
+  return found && found===rooms.length ? total : null;
 };
 
 /** Collapse per-meeting schedule rows into one record per section. */
@@ -55,8 +55,9 @@ const buildSections = (scheduleRows = [], term = null) => {
   scheduleRows.forEach((row) => {
     if (term && row.Term !== term) return;
     const key = row._originalId || row.id;
-    if (!key || byId.has(key)) return;
-    byId.set(key, row);
+    if (!key || /^cancel/i.test(row.Status || row.status || "")) return;
+    if (!byId.has(key)) byId.set(key,[]);
+    byId.get(key).push(row);
   });
   return Array.from(byId.values());
 };
@@ -72,15 +73,22 @@ export const analyzeCapacity = ({
   thresholds = DEFAULT_THRESHOLDS,
 } = {}) => {
   const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
-  const sections = buildSections(scheduleRows, term).map((row) => {
-    const enrollment = getEnrollment(row) ?? 0;
+  const sections = buildSections(scheduleRows, term).map((meetings) => {
+    const enrollment = getEnrollment(meetings[0]);
+    const choices=meetings.map(row=>({row,capacity:roomCapacityFor(row.Room,capacityByLabel)}))
+      .filter(x=>x.capacity!=null).sort((a,b)=>a.capacity-b.capacity);
+    // The tightest meeting limits enrollment. Surface an oversized room if all fit.
+    const tight=choices[0], large=choices.at(-1);
+    const cap=getMaxEnrollment(meetings[0]);
+    const row= tight && tight.capacity>=Math.max(enrollment||0,cap||0) && cap>0 &&
+        large.capacity>=cap*t.oversizedFactor ? large.row : tight?.row || meetings[0];
     const max = getMaxEnrollment(row);
     const waitlist = getWaitlist(row) ?? 0;
     const reserved = getReservedSeats(row);
     const roomCapacity = roomCapacityFor(row.Room, capacityByLabel);
-    const fillPct = max && max > 0 ? enrollment / max : null;
+    const fillPct = enrollment!==null && max && max > 0 ? enrollment / max : null;
     const roomFillPct =
-      roomCapacity && roomCapacity > 0 ? enrollment / roomCapacity : null;
+      enrollment!==null && roomCapacity && roomCapacity > 0 ? enrollment / roomCapacity : null;
 
     const flags = [];
     const hints = [];
@@ -100,7 +108,7 @@ export const analyzeCapacity = ({
     // Under-enrolled
     const isZero = enrollment === 0;
     const isLow =
-      (fillPct != null && fillPct <= t.underPct) || enrollment < t.minEnroll;
+      (fillPct != null && fillPct <= t.underPct) || (enrollment!=null && enrollment < t.minEnroll);
     if (isZero) {
       flags.push("zero-enroll");
       hints.push("No enrollment. Cancellation candidate.");

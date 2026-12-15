@@ -1,4 +1,4 @@
-import { collection, getDocs, getDoc, doc, writeBatch, query, where, documentId } from 'firebase/firestore';
+import { collection, getDocs, getDoc, doc, query, where, documentId } from 'firebase/firestore';
 import { db, COLLECTIONS } from '../../firebase';
 import { logCreate, logUpdate, logDelete, logImport } from '../changeLogger';
 import { parseCrossListCrns } from '../dataImportUtils';
@@ -43,20 +43,16 @@ import {
   runPostImportCleanup
 } from '../dataHygiene';
 import { ImportTransaction } from './transaction-model';
-import { MAX_BATCH_OPERATIONS, createBatchWriter, getValueByPath } from './common';
+import { getValueByPath } from './common';
 import { persistImportRunTracking } from './import-run-tracking';
 import {
-  buildRollbackModifyUpdates,
-  toRollbackPayload,
-  verifyRollbackResult
-} from './rollback-utils';
-import {
-  getImportTransactions as fetchImportTransactions,
-  saveTransactionToDatabase,
-  updateTransactionInStorage
+  createImportWriter,
+  getImportTransaction,
+  saveTransactionToDatabase
 } from './transaction-store';
 
-export { getImportTransactions, deleteTransaction } from './transaction-store';
+export { rollbackTransaction } from './rollback-utils';
+export { getImportTransaction, getImportTransactions, deleteTransaction } from './transaction-store';
 
 // Preview import changes without committing to database
 export const previewImportChanges = async (csvData, importType, selectedSemester, options = {}) => {
@@ -216,15 +212,8 @@ export const previewImportChanges = async (csvData, importType, selectedSemester
       if (message) transaction.validation.warnings.push(message);
     });
 
-    // Store transaction in database for cross-browser access (optional)
-    if (persist) {
-      try {
-        await saveTransactionToDatabase(transaction);
-      } catch (e) {
-        // If we don't have permission, continue with in-memory preview
-        console.warn('Skipping transaction persistence (preview only):', e?.message || e);
-      }
-    }
+    // Apply and Resume both read the stored preview by ID.
+    if (persist) await saveTransactionToDatabase(transaction);
 
     return transaction;
   } catch (error) {
@@ -817,7 +806,7 @@ export const buildLinkedPersonResolutionUpdates = (existingPerson, proposedPerso
     return buildIdentifierOnlyPersonResolutionUpdates(existingPerson, proposedPerson);
   }
 
-  const { updates } = buildPersonImportUpdates(existingPerson, proposedPerson);
+  const { updates } = buildPersonImportUpdates(existingPerson, proposedPerson, {preserveMembership:importType==='directory'});
   return updates;
 };
 
@@ -1684,7 +1673,7 @@ const previewDirectoryChanges = async (csvData, transaction, existingPeople, exi
           officeSpaceId: normalizedOfficeSpaceId,
           officeSpaceIds: normalizedOfficeSpaceIds,
           offices: normalizedOffices
-        }
+        }, { preserveMembership: true }
       );
 
       if (hasChanges) {
@@ -1838,17 +1827,13 @@ export const commitTransaction = async (
   const {
     autoFinalizeIntegrity = true,
   } = options || {};
-  const transactions = await fetchImportTransactions();
-  const transaction = transactions.find(t => t.id === transactionId);
+  const transaction = await getImportTransaction(transactionId);
 
-  if (!transaction) {
-    throw new Error('Transaction not found');
+  if (!transaction || transaction.status !== 'preview' || transaction.getAllChanges().some((change) => change.applied)) {
+    throw Object.assign(new Error('This preview is no longer available. Check Import History.'), { needsNewPreview: true });
   }
 
-  if (transaction.status !== 'preview') {
-    throw new Error('Transaction is not in preview state');
-  }
-
+  const batchWriter = createImportWriter(transaction);
   assertNoBlockingPreprocessErrors(transaction);
 
   if (transaction.type === 'schedule') {
@@ -2192,15 +2177,6 @@ export const commitTransaction = async (
     }
   });
 
-  const batchWriter = createBatchWriter({
-    onFlush: async () => {
-      try {
-        await updateTransactionInStorage(transaction);
-      } catch (error) {
-        console.warn('Skipping transaction persistence during batch flush:', error?.message || error);
-      }
-    }
-  });
   const forcedChangeIds = new Set(resolutionChangeIds);
   matchingIssues.forEach((issue) => {
     const resolution = resolutionMap[issue.id];
@@ -2480,7 +2456,7 @@ export const commitTransaction = async (
           const existingPerson = peopleById.get(canonicalId) || identityMatch.person;
           const { updates, diff, hasChanges, merged } = buildPersonImportUpdates(
             existingPerson,
-            personPayload
+            personPayload, { preserveMembership: transaction.type === "directory" }
           );
 
           change.action = 'modify';
@@ -2511,6 +2487,7 @@ export const commitTransaction = async (
             });
           } else {
             change.applied = true;
+            change.noop = true;
           }
           firstPassHandledChangeIds.add(change.id);
           cleanupPeopleIds.add(canonicalId);
@@ -2536,6 +2513,7 @@ export const commitTransaction = async (
         const docRef = deterministicPersonId
           ? doc(db, COLLECTIONS.PEOPLE, deterministicPersonId)
           : doc(collection(db, COLLECTIONS.PEOPLE));
+        change.documentId = docRef.id;
         await batchWriter.add(change, (batch) => {
           if (deterministicPersonId) {
             batch.set(docRef, personPayload, { merge: true });
@@ -2543,7 +2521,6 @@ export const commitTransaction = async (
             batch.set(docRef, personPayload);
           }
         });
-        change.documentId = docRef.id;
         createdPeopleCount += 1;
         cleanupPeopleIds.add(docRef.id);
         if (deterministicPersonId) {
@@ -2571,6 +2548,7 @@ export const commitTransaction = async (
         const docRef = preferredId
           ? doc(db, COLLECTIONS.ROOMS, preferredId)
           : doc(collection(db, COLLECTIONS.ROOMS));
+        change.documentId = docRef.id;
         await batchWriter.add(change, (batch) => {
           if (preferredId) {
             batch.set(docRef, change.newData, { merge: true });
@@ -2578,7 +2556,6 @@ export const commitTransaction = async (
             batch.set(docRef, change.newData);
           }
         });
-        change.documentId = docRef.id;
         createdRoomsCount += 1;
         cleanupRoomIds.add(docRef.id);
 
@@ -2669,10 +2646,11 @@ export const commitTransaction = async (
           instructorName: _omitInstructorName,
           ...scheduleWrite
         } = scheduleData;
+        change.newData = scheduleWrite;
+        change.documentId = schedRef.id;
         await batchWriter.add(change, (batch) => {
           batch.set(schedRef, scheduleWrite, { merge: true });
         });
-        change.documentId = schedRef.id;
 
       } else if (change.action === 'modify') {
         // Apply only selected fields if provided
@@ -2714,10 +2692,11 @@ export const commitTransaction = async (
           change.documentId = change.originalData.id;
           continue;
         }
+        change.newData = updates;
+        change.documentId = change.originalData.id;
         await batchWriter.add(change, (batch) => {
           batch.update(doc(db, change.collection, change.originalData.id), updates);
         });
-        change.documentId = change.originalData.id;
         if (change.collection === 'people') {
           cleanupPeopleIds.add(change.documentId);
         } else if (change.collection === 'rooms') {
@@ -2727,10 +2706,10 @@ export const commitTransaction = async (
           queueCourseUpsert({ ...(change.originalData || {}), ...(change.newData || {}) });
         }
       } else if (change.action === 'delete') {
+        change.documentId = change.originalData.id;
         await batchWriter.add(change, (batch) => {
           batch.delete(doc(db, change.collection, change.originalData.id));
         });
-        change.documentId = change.originalData.id;
       }
     }
 
@@ -2823,7 +2802,7 @@ export const commitTransaction = async (
     const touchedTermCodes = new Set();
     const touchedScheduleIds = new Set();
     changesToApply.forEach((change) => {
-      if (change?.collection !== 'schedules') return;
+      if (change?.collection !== 'schedules' || !change.applied || change.noop) return;
       if (change?.action === 'delete') return;
       const termCode = (
         change?.newData?.termCode ||
@@ -2857,6 +2836,8 @@ export const commitTransaction = async (
           touchedScheduleIds: Array.from(touchedScheduleIds),
           transactionId: transaction.id,
           autoLinkCrossLists: true,
+          mergeScheduleDuplicates: false,
+          onLinksApplied: (updates) => transaction.recordCrossListUpdates(updates),
         });
       } catch (finalizeError) {
         transaction.status = 'failed_integrity';
@@ -2866,7 +2847,6 @@ export const commitTransaction = async (
         transaction.matchResolutions = committedResolutions;
         transaction.exclusionSummary = exclusionSummary;
         transaction.lastModified = new Date().toISOString();
-        await updateTransactionInStorage(transaction);
         throw new Error(
           `Import changes were applied, but automatic integrity finalization failed: ${finalizeError?.message || finalizeError}`,
         );
@@ -2919,13 +2899,12 @@ export const commitTransaction = async (
     transaction.updateStats?.();
     transaction.lastModified = new Date().toISOString();
 
+    await batchWriter.finish();
     try {
       await persistImportRunTracking(transaction);
     } catch (error) {
       console.warn('Import run tracking failed:', error?.message || error);
     }
-
-    await updateTransactionInStorage(transaction);
 
     console.log(`✅ Transaction committed with ${changesToApply.length} changes`);
     console.log(`👤 Created ${createdPeopleCount} new people`);
@@ -2934,7 +2913,7 @@ export const commitTransaction = async (
     // Generate and log import report
     try {
       const importReport = generateImportReport(transaction);
-      console.log(formatImportReportForLog(importReport));
+      if (import.meta.env.DEV) console.log(formatImportReportForLog(importReport));
       transaction.importReport = importReport;
     } catch (reportError) {
       console.warn('Could not generate import report:', reportError?.message || reportError);
@@ -2943,7 +2922,7 @@ export const commitTransaction = async (
     // Centralized change logging for applied changes
     try {
       // Per-change logs (best-effort, non-blocking)
-      const appliedChangesForLog = transaction.getAllChanges().filter((change) => change.applied);
+      const appliedChangesForLog = transaction.getAllChanges().filter((change) => change.applied && !change.noop);
       for (const change of appliedChangesForLog) {
         const source = 'import/core.js - commitTransaction';
         const logMetadata = {
@@ -3139,7 +3118,7 @@ export const commitTransaction = async (
       const appliedChanges = transaction?.getAllChanges
         ? transaction.getAllChanges().filter((change) => change.applied)
         : [];
-      if (transaction) {
+      if (appliedChanges.length || error?.needsNewPreview) {
         const shouldPreserveFailureStatus =
           transaction.status === 'failed_integrity' || transaction.status === 'failed';
         if (!shouldPreserveFailureStatus) {
@@ -3147,315 +3126,12 @@ export const commitTransaction = async (
         }
         transaction.lastModified = new Date().toISOString();
         transaction.commitError = error?.message || String(error);
-        await updateTransactionInStorage(transaction);
+        error.needsNewPreview = true;
+        await batchWriter.finish();
       }
     } catch (updateError) {
       console.error('Error updating transaction after partial commit:', updateError);
     }
     throw error;
   }
-};
-
-// Rollback committed transaction
-export const rollbackTransaction = async (transactionId) => {
-  const transactions = await fetchImportTransactions();
-  const transaction = transactions.find(t => t.id === transactionId);
-
-  if (!transaction) {
-    throw new Error('Transaction not found');
-  }
-
-  const allowedRollbackStatuses = new Set([
-    'committed',
-    'partial',
-    'failed',
-    'failed_integrity',
-  ]);
-  if (!allowedRollbackStatuses.has(transaction.status)) {
-    throw new Error('Transaction is not eligible for rollback');
-  }
-
-  const allChanges = transaction.getAllChanges();
-  const appliedChanges = allChanges.filter(change => change.applied);
-
-  if (appliedChanges.length === 0) {
-    transaction.status = 'rolled_back';
-    transaction.rollbackVerification = {
-      checked: 0,
-      remainingCreatedDocs: [],
-      missingRestoredDocs: [],
-      verified: true,
-      timestamp: new Date().toISOString(),
-    };
-    transaction.lastModified = new Date().toISOString();
-    await updateTransactionInStorage(transaction);
-    return transaction;
-  }
-
-  let batch = writeBatch(db);
-  let opCount = 0;
-  const commitBatch = async () => {
-    if (opCount === 0) return;
-    await batch.commit();
-    batch = writeBatch(db);
-    opCount = 0;
-  };
-
-  try {
-    for (const change of [...appliedChanges].reverse()) {
-      const collectionName = change?.collection;
-      const targetId = (change?.documentId || change?.originalData?.id || '').toString().trim();
-      if (!collectionName || !targetId) continue;
-
-      const targetRef = doc(db, collectionName, targetId);
-      let didQueueOperation = false;
-
-      if (change.action === 'add') {
-        batch.delete(targetRef);
-        didQueueOperation = true;
-      } else if (change.action === 'modify') {
-        const rollbackUpdates = buildRollbackModifyUpdates(change);
-        if (Object.keys(rollbackUpdates).length > 0) {
-          batch.update(targetRef, rollbackUpdates);
-          didQueueOperation = true;
-        }
-      } else if (change.action === 'delete') {
-        const originalPayload = toRollbackPayload(change.originalData || {});
-        batch.set(targetRef, originalPayload || {}, { merge: false });
-        didQueueOperation = true;
-      }
-
-      if (!didQueueOperation) continue;
-      opCount += 1;
-      if (opCount >= MAX_BATCH_OPERATIONS) {
-        await commitBatch();
-      }
-    }
-
-    await commitBatch();
-
-    const verification = await verifyRollbackResult(appliedChanges);
-    transaction.rollbackVerification = verification;
-    transaction.status = verification.verified ? 'rolled_back' : 'failed';
-    transaction.lastModified = new Date().toISOString();
-    await updateTransactionInStorage(transaction);
-
-    if (!verification.verified) {
-      throw new Error(
-        `Rollback verification failed. Remaining created docs: ${verification.remainingCreatedDocs.length}; missing restored docs: ${verification.missingRestoredDocs.length}.`,
-      );
-    }
-
-    return transaction;
-  } catch (error) {
-    transaction.status = 'failed';
-    transaction.rollbackError = error?.message || String(error);
-    transaction.lastModified = new Date().toISOString();
-    await updateTransactionInStorage(transaction);
-    throw error;
-  }
-};
-
-// Orphaned data cleanup functions for when transaction records are deleted
-
-// Find potentially orphaned imported data based on patterns
-export const findOrphanedImportedData = async (semesterFilter = null) => {
-  console.log('🔍 Scanning for orphaned imported data...');
-
-  const results = {
-    schedules: [],
-    people: [],
-    rooms: [],
-    total: 0
-  };
-
-  try {
-    // Scan schedules and build reference maps
-    const schedulesRef = collection(db, COLLECTIONS.SCHEDULES);
-    const schedulesSnap = await getDocs(schedulesRef);
-
-    console.log(`📊 Found ${schedulesSnap.size} total schedules`);
-
-    const normalize = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
-    const termFilterNorm = normalize(semesterFilter || '');
-
-    const usedPeopleOutsideTerm = new Set();
-    const usedRoomsOutsideTerm = new Set();
-    const usedPeopleInSelectedTerm = new Set();
-    const usedRoomsInSelectedTerm = new Set();
-
-    // First pass: build sets of referenced people/rooms OUTSIDE selected term
-    schedulesSnap.forEach(docSnap => {
-      const data = docSnap.data();
-      const termNorm = normalize(data.term || '');
-      const isInSelectedTerm = termFilterNorm && termNorm === termFilterNorm;
-
-      if (!isInSelectedTerm) {
-        getScheduleInstructorReferenceIds(data).forEach((personId) => {
-          usedPeopleOutsideTerm.add(personId);
-        });
-        if (Array.isArray(data.spaceIds)) {
-          data.spaceIds.forEach((sid) => sid && usedRoomsOutsideTerm.add(sid));
-        }
-      } else {
-        getScheduleInstructorReferenceIds(data).forEach((personId) => {
-          usedPeopleInSelectedTerm.add(personId);
-        });
-        if (Array.isArray(data.spaceIds)) {
-          data.spaceIds.forEach((sid) => sid && usedRoomsInSelectedTerm.add(sid));
-        }
-      }
-    });
-
-    // Second pass: collect schedules to delete (only in selected term if provided)
-    schedulesSnap.forEach(doc => {
-      const data = doc.data();
-      const docId = doc.id;
-
-      const termNorm = normalize(data.term || '');
-      const inSelectedTerm = termFilterNorm ? termNorm === termFilterNorm : true;
-
-      // Schedules: only target the selected term (if provided). If no filter, fall back to heuristics
-      const isLikelyImported = termFilterNorm
-        ? inSelectedTerm
-        : (
-          (data.createdAt && (new Date() - new Date(data.createdAt)) < (30 * 24 * 60 * 60 * 1000)) ||
-          /^\w+_\d{5}$/.test(docId)
-        );
-
-      if (isLikelyImported) {
-        results.schedules.push({
-          id: docId,
-          ...data,
-          reason: data.createdAt ? 'recent_creation' : 'deterministic_id'
-        });
-      }
-    });
-
-    // Scan people: only include if referenced in selected term AND not referenced outside term
-    const peopleRef = collection(db, COLLECTIONS.PEOPLE);
-    const peopleSnap = await getDocs(peopleRef);
-
-    console.log(`👥 Found ${peopleSnap.size} total people`);
-
-    peopleSnap.forEach(doc => {
-      const data = doc.data();
-      const docId = doc.id;
-
-      const referencedOutsideTerm = usedPeopleOutsideTerm.has(docId);
-      const referencedInSelectedTerm = termFilterNorm ? usedPeopleInSelectedTerm.has(docId) : false;
-      // Only propose deletion if used in selected term and not used elsewhere
-      const isCandidate = termFilterNorm ? (referencedInSelectedTerm && !referencedOutsideTerm) : false;
-
-      if (isCandidate) {
-        results.people.push({
-          id: docId,
-          ...data,
-          reason: referencedOutsideTerm ? 'referenced_elsewhere' : 'only_used_in_selected_term'
-        });
-      }
-    });
-
-    // Scan rooms: only include if referenced in selected term AND not referenced outside term
-    const roomsRef = collection(db, COLLECTIONS.ROOMS);
-    const roomsSnap = await getDocs(roomsRef);
-
-    console.log(`🏢 Found ${roomsSnap.size} total rooms`);
-
-    roomsSnap.forEach(doc => {
-      const data = doc.data();
-      const docId = doc.id;
-
-      const referencedOutsideTerm = usedRoomsOutsideTerm.has(docId);
-      const referencedInSelectedTerm = termFilterNorm ? usedRoomsInSelectedTerm.has(docId) : false;
-      const isCandidate = termFilterNorm ? (referencedInSelectedTerm && !referencedOutsideTerm) : false;
-
-      if (isCandidate) {
-        results.rooms.push({
-          id: docId,
-          ...data,
-          reason: referencedOutsideTerm ? 'referenced_elsewhere' : 'only_used_in_selected_term'
-        });
-      }
-    });
-
-    results.total = results.schedules.length + results.people.length + results.rooms.length;
-
-    console.log(`🎯 Found ${results.total} potentially orphaned records:`);
-    console.log(`   - ${results.schedules.length} schedules`);
-    console.log(`   - ${results.people.length} people`);
-    console.log(`   - ${results.rooms.length} rooms`);
-
-    return results;
-
-  } catch (error) {
-    console.error('Error scanning for orphaned data:', error);
-    throw error;
-  }
-};
-
-// Clean up orphaned imported data
-export const cleanupOrphanedImportedData = async (orphanedData, confirmDelete = false) => {
-  console.log('🧹 Starting cleanup of orphaned imported data...');
-
-  if (!confirmDelete) {
-    console.log('⚠️  DRY RUN - No actual deletions will be performed');
-    console.log('   Set confirmDelete=true to actually delete the data');
-    return { dryRun: true, wouldDelete: orphanedData.total };
-  }
-
-  const batch = writeBatch(db);
-  let deletedCount = 0;
-  let errorCount = 0;
-
-  // Delete orphaned schedules
-  for (const schedule of orphanedData.schedules) {
-    try {
-      const docRef = doc(db, COLLECTIONS.SCHEDULES, schedule.id);
-      batch.delete(docRef);
-      deletedCount++;
-      console.log(`   🗑️ Marked schedule ${schedule.id} for deletion`);
-    } catch (error) {
-      console.error(`❌ Error marking schedule ${schedule.id} for deletion:`, error);
-      errorCount++;
-    }
-  }
-
-  // Delete orphaned people
-  for (const person of orphanedData.people) {
-    try {
-      const docRef = doc(db, COLLECTIONS.PEOPLE, person.id);
-      batch.delete(docRef);
-      deletedCount++;
-      console.log(`   🗑️ Marked person ${person.id} (${person.firstName} ${person.lastName}) for deletion`);
-    } catch (error) {
-      console.error(`❌ Error marking person ${person.id} for deletion:`, error);
-      errorCount++;
-    }
-  }
-
-  // Delete orphaned rooms
-  for (const room of orphanedData.rooms) {
-    try {
-      const docRef = doc(db, COLLECTIONS.ROOMS, room.id);
-      batch.delete(docRef);
-      deletedCount++;
-      console.log(`   🗑️ Marked room ${room.id} (${room.name}) for deletion`);
-    } catch (error) {
-      console.error(`❌ Error marking room ${room.id} for deletion:`, error);
-      errorCount++;
-    }
-  }
-
-  if (deletedCount > 0) {
-    console.log('💾 Committing batch deletion...');
-    await batch.commit();
-    console.log(`✅ Successfully deleted ${deletedCount} orphaned records`);
-  }
-
-  return {
-    deleted: deletedCount,
-    errors: errorCount,
-    totalFound: orphanedData.total
-  };
 };

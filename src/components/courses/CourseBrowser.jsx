@@ -1,4 +1,5 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { usePeople } from "../../contexts/PeopleContext";
+import { useEffect, memo, useCallback, useMemo, useState } from "react";
 import { FixedSizeList as List } from "react-window";
 import { AutoSizer } from "react-virtualized-auto-sizer";
 import { Search, Filter, ChevronDown, ChevronUp, ChevronsUpDown, Download, Loader2 } from "lucide-react";
@@ -84,6 +85,8 @@ CourseTableRow.displayName = "CourseTableRow";
 
 const CourseBrowser = ({ embedded = false }) => {
   const { scheduleData = [], facultyData = [], allFacultyData = [] } = useData();
+  const { loadPeople } = usePeople();
+  useEffect(()=>{ void loadPeople(); },[loadPeople]);
   const { buildingConfigVersion } = useAppConfig();
 
   const [filters, setFilters] = useState({
@@ -637,7 +640,7 @@ const CourseBrowser = ({ embedded = false }) => {
               >
                 <SortableHeader label="Course" sortKey="Course" />
                 <SortableHeader label="Section" sortKey="Section" />
-                <SortableHeader label="Title" sortKey="Title" />
+                <SortableHeader label="Title" sortKey="Course Title" />
                 <SortableHeader label="Instructor" sortKey="Instructor" />
                 <SortableHeader label="Days" sortKey="Day" />
                 <SortableHeader label="Time" sortKey="Time" />

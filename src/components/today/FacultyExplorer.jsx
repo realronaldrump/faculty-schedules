@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Building2,
-  Calendar,
   Coffee,
   GraduationCap,
   MapPin,
@@ -23,25 +22,14 @@ import {
 } from "../../utils/facultyLocationUtils";
 import {
   buildingMatches,
+  splitMultiRoom,
   getBuildingDisplay,
 } from "../../utils/locationService";
 import { getActiveFacultyList } from "../../utils/facultyFinderUtils";
 import FacultyStatusBadge from "./FacultyStatusBadge";
 
 import SelectDropdown from "../SelectDropdown";
-import { onActivateKey } from "../../utils/keyboard";
-const QuickStats = ({ stats, isWeekend }) => {
-  if (isWeekend) {
-    return (
-      <div className="flex items-center gap-6 text-sm text-gray-500">
-        <span className="flex items-center gap-2">
-          <Calendar className="w-4 h-4" />
-          Weekend - No scheduled classes
-        </span>
-      </div>
-    );
-  }
-
+const QuickStats = ({ stats }) => {
   return (
     <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-sm">
       <div className="flex items-center gap-2">
@@ -96,8 +84,6 @@ const FacultyRow = ({ faculty, locationStatus, onSelect, isSelected }) => {
   return (
     <tr
       onClick={() => onSelect(faculty)}
-      tabIndex={0}
-      onKeyDown={onActivateKey(() => onSelect(faculty))}
       className={`cursor-pointer transition-colors ${
         isSelected
           ? "bg-baylor-green/5 border-l-2 border-baylor-green"
@@ -116,7 +102,10 @@ const FacultyRow = ({ faculty, locationStatus, onSelect, isSelected }) => {
             </span>
           </div>
           <div>
-            <div className="font-medium text-gray-900">{faculty.name}</div>
+            <button type="button" className="font-medium text-left text-baylor-green hover:underline"
+              onClick={(event) => { event.stopPropagation(); onSelect(faculty); }}>
+              {faculty.name}
+            </button>
             {faculty.program?.name && (
               <div className="text-xs text-gray-500">
                 {faculty.program.name}
@@ -187,9 +176,10 @@ const RoomCard = ({ roomData, onRoomClick }) => {
   const { room, occupants } = roomData;
 
   return (
-    <div
+    <button
+      type="button"
       onClick={() => onRoomClick(room)}
-      className="p-3 bg-white rounded-lg border border-gray-200 hover:border-baylor-green/30 hover:shadow-sm cursor-pointer transition-all"
+      className="p-3 text-left bg-white rounded-lg border border-gray-200 hover:border-baylor-green/30 hover:shadow-sm cursor-pointer transition-all"
     >
       <div className="flex items-center justify-between mb-2">
         <span className="font-medium text-gray-900">{room}</span>
@@ -207,7 +197,7 @@ const RoomCard = ({ roomData, onRoomClick }) => {
           </div>
         </div>
       ))}
-    </div>
+    </button>
   );
 };
 
@@ -259,14 +249,9 @@ const FacultyExplorer = ({
     return !start || !end || (checkDate >= start && checkDate <= end);
   }, [selectedTermMeta, asOfTime]);
 
-  const isWeekend = useMemo(() => {
-    const day = asOfTime.getDay();
-    return day === 0 || day === 6;
-  }, [asOfTime]);
-
   const activeFaculty = useMemo(
-    () => getActiveFacultyList(facultyData, scheduleData),
-    [facultyData, scheduleData],
+    () => isWithinSemester ? getActiveFacultyList(facultyData, scheduleData) : [],
+    [facultyData, scheduleData, isWithinSemester],
   );
 
   const availablePrograms = useMemo(() => {
@@ -309,9 +294,9 @@ const FacultyExplorer = ({
     let filtered = facultyLocations;
 
     if (roomFilter) {
-      filtered = filtered.filter(({ locationStatus }) => {
-        return locationStatus.currentLocation?.room === roomFilter;
-      });
+      filtered = filtered.filter(({ locationStatus }) =>
+        splitMultiRoom(locationStatus.currentLocation?.room || "").includes(roomFilter),
+      );
     }
 
     if (programFilter !== "all") {
@@ -324,8 +309,7 @@ const FacultyExplorer = ({
       filtered = filtered.filter(({ locationStatus }) => {
         const room = locationStatus.currentLocation?.room;
         if (!room) return false;
-        const building = getBuildingDisplay(room);
-        return buildingMatches(building, selectedBuilding);
+        return splitMultiRoom(room).some((label) => buildingMatches(getBuildingDisplay(label), selectedBuilding));
       });
     }
 
@@ -339,13 +323,11 @@ const FacultyExplorer = ({
     selectedBuilding,
   ]);
 
-  const stats = useMemo(() => getLocationStats(facultyLocations), [
-    facultyLocations,
-  ]);
+  const stats = useMemo(() => getLocationStats(sortedLocations), [sortedLocations]);
 
   const roomOccupancy = useMemo(
-    () => getRoomOccupancy({ scheduleData, asOfTime }),
-    [scheduleData, asOfTime],
+    () => isWithinSemester ? getRoomOccupancy({ scheduleData, asOfTime }) : new Map(),
+    [scheduleData, asOfTime, isWithinSemester],
   );
 
   const filteredRoomOccupancy = useMemo(() => {
@@ -367,18 +349,15 @@ const FacultyExplorer = ({
   );
 
   const handleSortChange = useCallback((field) => {
-    setSortBy((prev) => {
-      if (prev === field) {
-        setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
-        return prev;
-      }
-      setSortOrder("asc");
-      return field;
-    });
-  }, []);
+    setSortOrder((order) => sortBy === field && order === "asc" ? "desc" : "asc");
+    setSortBy(field);
+  }, [sortBy]);
 
   const handleRoomClick = useCallback((room) => {
-    setRoomFilter((prev) => (prev === room ? null : room));
+    setRoomFilter(room);
+    setProgramFilter("all");
+    setShowAdjuncts(true);
+    setStatusFilter("teaching");
     setViewMode("faculty");
   }, []);
 
@@ -408,21 +387,15 @@ const FacultyExplorer = ({
       hour12: true,
     });
 
-  const formatDate = (date) =>
-    date.toLocaleDateString("en-US", {
-      weekday: "long",
-      month: "short",
-      day: "numeric",
-    });
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <QuickStats stats={stats} isWeekend={isWeekend} />
+        <QuickStats stats={stats} />
 
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex bg-gray-100 rounded-lg p-1">
             <button
+              aria-pressed={viewMode === "faculty"}
               onClick={() => setViewMode("faculty")}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
                 viewMode === "faculty"
@@ -434,6 +407,7 @@ const FacultyExplorer = ({
               Faculty
             </button>
             <button
+              aria-pressed={viewMode === "room"}
               onClick={() => setViewMode("room")}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
                 viewMode === "room"
@@ -448,6 +422,7 @@ const FacultyExplorer = ({
 
           <div className="flex bg-gray-100 rounded-lg p-1">
             <button
+              aria-pressed={statusFilter === "all"}
               onClick={() => handleSetStatusFilter("all")}
               className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 statusFilter === "all"
@@ -459,6 +434,7 @@ const FacultyExplorer = ({
               All
             </button>
             <button
+              aria-pressed={statusFilter === "teaching"}
               onClick={() => handleSetStatusFilter("teaching")}
               className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1 ${
                 statusFilter === "teaching"
@@ -471,6 +447,7 @@ const FacultyExplorer = ({
               Teaching
             </button>
             <button
+              aria-pressed={statusFilter === "in-office"}
               onClick={() => handleSetStatusFilter("in-office")}
               className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1 ${
                 statusFilter === "in-office"
@@ -483,6 +460,7 @@ const FacultyExplorer = ({
               In Office
             </button>
             <button
+              aria-pressed={statusFilter === "active"}
               onClick={() => handleSetStatusFilter("active")}
               className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1 ${
                 statusFilter === "active"
@@ -527,7 +505,7 @@ const FacultyExplorer = ({
               value={programFilter}
               onChange={(e) => handleSetProgramFilter(e.target.value)}
               className="bg-transparent text-sm font-medium text-gray-700 focus:outline-none cursor-pointer min-w-[120px] max-w-[200px]"
-              title="Filter by program"
+              aria-label="Filter by program"
             >
               <option value="all">All Programs</option>
               {availablePrograms.map((program) => (
@@ -565,22 +543,7 @@ const FacultyExplorer = ({
 
       {viewMode === "faculty" ? (
         <div className="university-card overflow-hidden">
-          {isWeekend ? (
-            <div className="university-card-content text-center py-12">
-              <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Calendar className="w-8 h-8 text-gray-400" />
-              </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                It's the Weekend!
-              </h3>
-              <p className="text-gray-600">
-                No scheduled classes on {formatDate(asOfTime)}.
-              </p>
-              <p className="text-sm text-gray-500 mt-2">
-                Try selecting a weekday to see faculty locations.
-              </p>
-            </div>
-          ) : sortedLocations.length === 0 ? (
+          {sortedLocations.length === 0 ? (
             <div className="university-card-content text-center py-12">
               <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <Users className="w-8 h-8 text-gray-400" />
@@ -597,39 +560,16 @@ const FacultyExplorer = ({
               <table className="university-table w-full">
                 <thead>
                   <tr>
-                    <th
-                      className="px-4 py-3 text-left cursor-pointer hover:bg-gray-100 transition-colors"
-                      onClick={() => handleSortChange("name")}
-                    >
-                      <div className="flex items-center gap-1 text-sm font-semibold text-baylor-green">
-                        Faculty
-                        {sortBy === "name" && (
-                          <ArrowUpDown className="w-3 h-3 text-gray-400" />
-                        )}
-                      </div>
-                    </th>
-                    <th
-                      className="px-4 py-3 text-left cursor-pointer hover:bg-gray-100 transition-colors"
-                      onClick={() => handleSortChange("status")}
-                    >
-                      <div className="flex items-center gap-1 text-sm font-semibold text-baylor-green">
-                        Status
-                        {sortBy === "status" && (
-                          <ArrowUpDown className="w-3 h-3 text-gray-400" />
-                        )}
-                      </div>
-                    </th>
-                    <th
-                      className="px-4 py-3 text-left cursor-pointer hover:bg-gray-100 transition-colors"
-                      onClick={() => handleSortChange("room")}
-                    >
-                      <div className="flex items-center gap-1 text-sm font-semibold text-baylor-green">
-                        Location
-                        {sortBy === "room" && (
-                          <ArrowUpDown className="w-3 h-3 text-gray-400" />
-                        )}
-                      </div>
-                    </th>
+                    {[["name", "Faculty"], ["status", "Status"], ["room", "Location"]].map(([field, title]) => (
+                      <th key={field} className="px-4 py-3 text-left hover:bg-gray-100"
+                        aria-sort={sortBy === field ? (sortOrder === "asc" ? "ascending" : "descending") : undefined}>
+                        <button type="button" onClick={() => handleSortChange(field)}
+                          className="flex items-center gap-1 text-sm font-semibold text-baylor-green">
+                          {title}
+                          {sortBy === field && <ArrowUpDown className="w-3 h-3 text-gray-400" />}
+                        </button>
+                      </th>
+                    ))}
                     <th className="px-4 py-3 text-left text-sm font-semibold text-baylor-green">
                       Until
                     </th>
@@ -655,19 +595,7 @@ const FacultyExplorer = ({
         </div>
       ) : (
         <div className="space-y-6">
-          {isWeekend ? (
-            <div className="university-card">
-              <div className="university-card-content text-center py-12">
-                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <Building2 className="w-8 h-8 text-gray-400" />
-                </div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                  It's the Weekend!
-                </h3>
-                <p className="text-gray-600">No rooms are in scheduled use.</p>
-              </div>
-            </div>
-          ) : groupedRooms.length === 0 ? (
+          {groupedRooms.length === 0 ? (
             <div className="university-card">
               <div className="university-card-content text-center py-12">
                 <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">

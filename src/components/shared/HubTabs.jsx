@@ -19,7 +19,7 @@ const HubTabs = ({ tabs, activeTab, onChange, dataTutorialPrefix, className = ""
 
   return (
     <nav
-      className={`-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 ${className}`}
+      className={`flex flex-wrap gap-1.5 pb-1 sm:gap-2 ${className}`}
       aria-label="Page views"
     >
       {tabs.map((tab) => {
@@ -34,7 +34,7 @@ const HubTabs = ({ tabs, activeTab, onChange, dataTutorialPrefix, className = ""
               dataTutorialPrefix ? `${dataTutorialPrefix}${tab.id}` : undefined
             }
             onClick={() => onChange(tab.id)}
-            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm transition-colors ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 sm:px-4 py-2 text-sm transition-colors ${
               isActive
                 ? "bg-baylor-green/10 text-baylor-green border-baylor-green/30"
                 : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"

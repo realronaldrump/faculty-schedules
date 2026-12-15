@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Settings, Calendar, Building2, DoorOpen, Save, HelpCircle, Archive, RotateCcw, Trash2, GitMerge, ChevronDown, ChevronUp, AlertTriangle, BookOpen, Info, Plus, X } from 'lucide-react';
 import { db, COLLECTIONS } from '../../firebase';
-import { doc, getDoc, setDoc, collection, query, where, getDocs, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, query, where, getDocs, getCountFromServer, writeBatch } from 'firebase/firestore';
 import { logUpdate, logCreate, logBulkUpdate } from '../../utils/changeLogger';
 import { useSchedules } from '../../contexts/ScheduleContext';
 import { useUI } from '../../contexts/UIContext';
@@ -47,6 +47,9 @@ const AppSettings = () => {
   // Term Lifecycle State
   const [termCourseCounts, setTermCourseCounts] = useState({});
   const [loadingCounts, setLoadingCounts] = useState(false);
+  const [countError, setCountError] = useState(false);
+  const countRequest = useRef(0);
+  const [settingsError, setSettingsError] = useState(false);
   const [expandedTermInfo, setExpandedTermInfo] = useState(null);
   const [termDateDrafts, setTermDateDrafts] = useState({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(null);
@@ -67,32 +70,27 @@ const AppSettings = () => {
     }
   }, [termConfig]);
 
-  // Fetch course counts for all terms
   const fetchTermCourseCounts = useCallback(async () => {
-    if (termOptions.length === 0) return;
+    const request = ++countRequest.current;
     setLoadingCounts(true);
+    setCountError(false);
     try {
-      const counts = {};
-      for (const term of termOptions) {
-        const termCode = term.termCode;
-        const termLabel = term.term;
-        
-        // Query by termCode first, then by term label
-        let countQuery;
-        if (termCode) {
-          countQuery = query(collection(db, COLLECTIONS.SCHEDULES), where('termCode', '==', termCode));
-        } else {
-          countQuery = query(collection(db, COLLECTIONS.SCHEDULES), where('term', '==', termLabel));
-        }
-        
-        const snapshot = await getDocs(countQuery);
-        counts[termCode || termLabel] = snapshot.size;
-      }
-      setTermCourseCounts(counts);
+      const rows = await Promise.all(termOptions.map(async ({ termCode, term }) => {
+        const field = termCode ? 'termCode' : 'term';
+        const key = termCode || term;
+        const counts = await getCountFromServer(query(
+          collection(db, COLLECTIONS.SCHEDULES), where(field, '==', key),
+        ));
+        return [key, counts.data().count];
+      }));
+      if (request === countRequest.current) setTermCourseCounts(Object.fromEntries(rows));
     } catch (error) {
-      console.error('Error fetching term course counts:', error);
+      if (request !== countRequest.current) return;
+      console.error('Error fetching semester counts:', error);
+      setTermCourseCounts({});
+      setCountError(true);
     } finally {
-      setLoadingCounts(false);
+      if (request === countRequest.current) setLoadingCounts(false);
     }
   }, [termOptions]);
 
@@ -100,27 +98,25 @@ const AppSettings = () => {
     fetchTermCourseCounts();
   }, [fetchTermCourseCounts]);
 
-  // Load current default term setting
-  useEffect(() => {
-    const loadSettings = async () => {
-      try {
-        const settingsRef = doc(db, 'settings', 'app');
-        const settingsSnap = await getDoc(settingsRef);
-        
-        if (settingsSnap.exists()) {
-          const data = settingsSnap.data();
-          setDefaultTerm(data.defaultTerm || '');
-          setSelectedTerm(data.defaultTerm || '');
-        }
-      } catch (error) {
-        console.error('Error loading settings:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadSettings();
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setSettingsError(false);
+    try {
+      const settingsSnap = await getDoc(doc(db, 'settings', 'app'));
+      const term = settingsSnap.data()?.defaultTerm || '';
+      setDefaultTerm(term);
+      setSelectedTerm(term);
+    } catch (error) {
+      console.error('Error loading settings:', error);
+      setSettingsError(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadSettings();
+  }, [loadSettings]);
 
   // Save default term setting
   const handleSaveDefaultTerm = async () => {
@@ -410,7 +406,7 @@ const AppSettings = () => {
     }
   };
 
-  // Term deletion handler - uses comprehensive deletion with orphaned entity cleanup
+  // Shared directory and facilities records outlive a semester.
   const handleDeleteTerm = async (term) => {
     if (!term?.termCode) {
       showNotification?.('warning', 'Missing Semester', 'Cannot delete semester without a semester code.');
@@ -419,9 +415,9 @@ const AppSettings = () => {
 
     setTermActionLoading(term.termCode);
     try {
-      // Use comprehensive deletion that also cleans up orphaned rooms
       const report = await deleteSemesterImport(term.termCode, {
-        cleanupOrphanedRooms: true,
+        cleanupOrphanedRooms: false,
+        expectedScheduleCount: termCourseCounts[term.termCode],
         cleanupOrphanedPeople: false, // Preserve faculty records
         deleteTransactions: true,
         dryRun: false
@@ -449,7 +445,10 @@ const AppSettings = () => {
       showNotification?.('success', 'Semester Deleted', message);
     } catch (error) {
       console.error('Error deleting term:', error);
-      showNotification?.('error', 'Delete Failed', 'Could not delete the semester.');
+      showNotification?.('error', 'Delete Failed', error?.code === 'term-changed'
+        ? 'The schedule changed. Review the updated count and try again.'
+        : 'Could not finish deleting the semester. Check its current status before retrying.');
+      await fetchTermCourseCounts();
     } finally {
       setTermActionLoading('');
       setShowDeleteConfirm(null);
@@ -482,6 +481,11 @@ const AppSettings = () => {
         where('termCode', '==', sourceTerm.termCode)
       );
       const schedulesSnapshot = await getDocs(schedulesQuery);
+      if (schedulesSnapshot.size !== termCourseCounts[sourceTerm.termCode]) {
+        showNotification?.('warning', 'Schedule Changed', 'Review the updated count before merging.');
+        await fetchTermCourseCounts();
+        return;
+      }
 
       const maxBatchOps = 450;
       let batch = writeBatch(db);
@@ -603,7 +607,7 @@ const AppSettings = () => {
                     Default Semester Setting
                   </h2>
                   <p className="text-sm text-gray-600 mt-1">
-                    Control which semester is shown by default to all users
+                    Choose the starting semester for new users.
                   </p>
                 </div>
               </div>
@@ -615,20 +619,25 @@ const AppSettings = () => {
                 <div className="ml-3">
                   <h3 className="text-sm font-medium text-blue-800 mb-1">How Default Semester Works</h3>
                   <p className="text-sm text-blue-700">
-                    By default, the app shows the most recent semester. Override this to highlight a specific semester.
+                    The app remembers each person’s last selection. Automatic mode uses the current semester when dates are available.
                   </p>
                 </div>
               </div>
             </div>
 
-            {loading ? (
+            {settingsError ? (
+              <div role="alert" className="flex flex-wrap items-center gap-3 text-red-700">
+                Could not load the default semester.
+                <button type="button" className="btn-secondary" onClick={loadSettings}>Try again</button>
+              </div>
+            ) : loading ? (
               <div className="flex items-center justify-center py-8">
                 <div className="loading-shimmer w-8 h-8 rounded"></div>
               </div>
             ) : (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label htmlFor="default-semester" className="block text-sm font-medium text-gray-700 mb-2">
                     Select Default Semester
                     {defaultTerm && (
                       <span className="ml-2 text-xs text-baylor-green font-normal">
@@ -637,12 +646,13 @@ const AppSettings = () => {
                     )}
                   </label>
                   <SelectDropdown
+                    id="default-semester"
                     value={selectedTerm}
                     onChange={(e) => setSelectedTerm(e.target.value)}
                     className="w-full md:w-96 border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
                     disabled={saving}
                   >
-                    <option value="">Use most recent semester (automatic)</option>
+                    <option value="">Choose automatically</option>
                     {availableSemesters && availableSemesters.map((semester) => (
                       <option key={semester} value={semester}>{semester}</option>
                     ))}
@@ -714,14 +724,16 @@ const AppSettings = () => {
                   <div key={mapping.code} className="flex items-center gap-3 bg-gray-50 rounded-lg p-3">
                     <div className="flex-1 grid grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">Code</label>
+                        <span className="block text-xs text-gray-500 mb-1">Code</span>
                         <div className="font-mono text-sm bg-white border border-gray-200 rounded px-3 py-1.5">
                           {mapping.code}
                         </div>
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">Semester Name</label>
+                        <label htmlFor={`semester-${mapping.code}`} className="block text-xs text-gray-500 mb-1">Semester Name</label>
                         <SelectDropdown
+                          id={`semester-${mapping.code}`}
+                          aria-label={`Semester name for code ${mapping.code}`}
                           value={mapping.season}
                           onChange={(e) => handleUpdateSeasonMapping(mapping.code, e.target.value)}
                           className="w-full border border-gray-200 rounded px-3 py-1.5 text-sm focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
@@ -736,6 +748,7 @@ const AppSettings = () => {
                     <button
                       onClick={() => handleRemoveSeasonMapping(mapping.code)}
                       className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                      aria-label={`Remove code ${mapping.code}`}
                       title="Remove mapping"
                     >
                       <X size={16} />
@@ -748,8 +761,9 @@ const AppSettings = () => {
                   <div className="flex items-center gap-3 bg-baylor-green/5 border border-baylor-green/20 rounded-lg p-3">
                     <div className="flex-1 grid grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">Code</label>
+                        <label htmlFor="new-semester-code" className="block text-xs text-gray-500 mb-1">Code</label>
                         <input
+                          id="new-semester-code"
                           type="text"
                           value={newMappingCode}
                           onChange={(e) => setNewMappingCode(e.target.value)}
@@ -758,8 +772,9 @@ const AppSettings = () => {
                         />
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">Semester Name</label>
+                        <label htmlFor="new-semester-name" className="block text-xs text-gray-500 mb-1">Semester Name</label>
                         <SelectDropdown
+                          id="new-semester-name"
                           value={newMappingSeason}
                           onChange={(e) => setNewMappingSeason(e.target.value)}
                           className="w-full border border-gray-200 rounded px-3 py-1.5 text-sm focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
@@ -809,13 +824,14 @@ const AppSettings = () => {
               <div className="space-y-1">
                 {seasonOrder.map((season, index) => (
                   <div key={season} className="flex items-center gap-2 bg-gray-50 rounded-lg px-3 py-2">
-                    <span className="text-xs text-gray-400 w-6">{index + 1}.</span>
+                    <span className="text-xs text-gray-600 w-6">{index + 1}.</span>
                     <span className="flex-1 text-sm font-medium text-gray-700">{season}</span>
                     <div className="flex gap-1">
                       <button
                         onClick={() => handleMoveSeasonOrder(index, -1)}
                         disabled={index === 0}
                         className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        aria-label={`Move ${season} up`}
                         title="Move up"
                       >
                         <ChevronUp size={16} />
@@ -824,6 +840,7 @@ const AppSettings = () => {
                         onClick={() => handleMoveSeasonOrder(index, 1)}
                         disabled={index === seasonOrder.length - 1}
                         className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        aria-label={`Move ${season} down`}
                         title="Move down"
                       >
                         <ChevronDown size={16} />
@@ -861,6 +878,7 @@ const AppSettings = () => {
                 </div>
               </div>
               <button
+                aria-expanded={showHelpPanel}
                 onClick={() => setShowHelpPanel(!showHelpPanel)}
                 className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-baylor-green transition-colors"
               >
@@ -933,6 +951,12 @@ const AppSettings = () => {
               )}
             </div>
 
+            {countError && (
+              <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 text-red-700">
+                Could not load section counts.
+                <button className="btn-secondary" onClick={fetchTermCourseCounts}>Try again</button>
+              </div>
+            )}
             {/* Semester Cards */}
             <div className="space-y-3">
               {termOptions.length === 0 ? (
@@ -944,7 +968,7 @@ const AppSettings = () => {
               ) : (
                 termOptions.map((term) => {
                   const isArchived = term.status === 'archived';
-                  const courseCount = termCourseCounts[term.termCode] || termCourseCounts[term.term] || 0;
+                  const courseCount = termCourseCounts[term.termCode || term.term];
                   const isExpanded = expandedTermInfo === term.termCode;
                   const isLoading = termActionLoading === term.termCode;
                   const termCodeKey = term.termCode || '';
@@ -1019,13 +1043,15 @@ const AppSettings = () => {
                           <div className="flex items-center gap-4">
                             <div className="text-right">
                               <div className="text-lg font-semibold text-gray-700">
-                                {loadingCounts ? '...' : courseCount.toLocaleString()}
+                                {loadingCounts ? '…' : courseCount?.toLocaleString() ?? '—'}
                               </div>
                               <div className="text-xs text-gray-500">
-                                {courseCount === 1 ? 'course' : 'courses'}
+                                {courseCount === 1 ? 'section' : 'sections'}
                               </div>
                             </div>
                             <button
+                              aria-label={`${isExpanded ? 'Hide' : 'Show'} details for ${term.term || term.termCode}`}
+                              aria-expanded={isExpanded}
                               onClick={() => setExpandedTermInfo(isExpanded ? null : term.termCode)}
                               className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
                             >
@@ -1064,7 +1090,7 @@ const AppSettings = () => {
                             {courseCount > 0 && (
                               <button
                                 onClick={() => { setShowMergeDialog(term); setMergeTargetTerm(''); }}
-                                disabled={isLoading}
+                                disabled={isLoading || loadingCounts || !termCodeKey}
                                 className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-purple-200 text-purple-700 rounded-lg text-sm hover:bg-purple-50 disabled:opacity-50 transition-colors"
                               >
                                 <GitMerge size={14} />
@@ -1075,7 +1101,7 @@ const AppSettings = () => {
                             {/* Delete */}
                             <button
                               onClick={() => setShowDeleteConfirm(term)}
-                              disabled={isLoading}
+                              disabled={isLoading || loadingCounts || !termCodeKey || courseCount == null}
                               className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50 disabled:opacity-50 transition-colors"
                             >
                               <Trash2 size={14} />
@@ -1089,8 +1115,9 @@ const AppSettings = () => {
                             </div>
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                               <div>
-                                <label className="block text-xs font-medium text-gray-600 mb-1">Start date</label>
+                                <label htmlFor={`semester-start-${termCodeKey}`} className="block text-xs font-medium text-gray-600 mb-1">Start date</label>
                                 <input
+                                  id={`semester-start-${termCodeKey}`}
                                   type="date"
                                   value={draftStartDate || ''}
                                   onChange={(event) => updateTermDateDraft(termCodeKey, 'startDate', event.target.value)}
@@ -1099,8 +1126,9 @@ const AppSettings = () => {
                                 />
                               </div>
                               <div>
-                                <label className="block text-xs font-medium text-gray-600 mb-1">End date</label>
+                                <label htmlFor={`semester-end-${termCodeKey}`} className="block text-xs font-medium text-gray-600 mb-1">End date</label>
                                 <input
+                                  id={`semester-end-${termCodeKey}`}
                                   type="date"
                                   value={draftEndDate || ''}
                                   onChange={(event) => updateTermDateDraft(termCodeKey, 'endDate', event.target.value)}
@@ -1155,7 +1183,7 @@ const AppSettings = () => {
               message={
                 <div className="space-y-3">
                   <p>
-                    You are about to delete <strong>{showDeleteConfirm.term || showDeleteConfirm.termCode}</strong>.
+                    Delete <strong>{showDeleteConfirm.term || showDeleteConfirm.termCode}</strong> and its schedule? The directory and rooms will be kept.
                   </p>
                   {(termCourseCounts[showDeleteConfirm.termCode] || 0) > 0 ? (
                     <div className="bg-red-50 border border-red-200 rounded-lg p-3">
@@ -1163,7 +1191,7 @@ const AppSettings = () => {
                         <AlertTriangle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" />
                         <div>
                           <p className="font-medium text-red-800">
-                            This will permanently delete {termCourseCounts[showDeleteConfirm.termCode]} courses!
+                            This permanently removes {pluralize(termCourseCounts[showDeleteConfirm.termCode], "section")}.
                           </p>
                           <p className="text-sm text-red-700 mt-1">
                             This action cannot be undone. Consider merging or archiving instead.
@@ -1178,7 +1206,8 @@ const AppSettings = () => {
                   )}
                 </div>
               }
-              confirmText={`Delete ${(termCourseCounts[showDeleteConfirm.termCode] || 0) > 0 ? 'Everything' : 'Semester'}`}
+              confirmText="Delete semester"
+              confirmDisabled={loadingCounts || Boolean(termActionLoading) || termCourseCounts[showDeleteConfirm.termCode] == null}
               cancelText="Cancel"
               variant="danger"
               onConfirm={() => handleDeleteTerm(showDeleteConfirm)}
@@ -1199,10 +1228,11 @@ const AppSettings = () => {
                   </p>
                   
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label htmlFor="merge-target" className="block text-sm font-medium text-gray-700 mb-2">
                       Select target semester:
                     </label>
                     <SelectDropdown
+                      id="merge-target"
                       value={mergeTargetTerm}
                       onChange={(e) => setMergeTargetTerm(e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-baylor-green focus:border-baylor-green"
@@ -1228,7 +1258,7 @@ const AppSettings = () => {
               }
               confirmText="Merge Courses"
               cancelText="Cancel"
-              confirmDisabled={!mergeTargetTerm}
+              confirmDisabled={!mergeTargetTerm || loadingCounts || Boolean(termActionLoading) || countError}
               onConfirm={() => handleMergeTerm(showMergeDialog)}
               onCancel={() => { setShowMergeDialog(null); setMergeTargetTerm(''); }}
             />

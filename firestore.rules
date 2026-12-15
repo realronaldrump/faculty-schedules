@@ -34,19 +34,26 @@ service cloud.firestore {
 
     function isAppCollection(collection) {
       return collection in [
-        'people', 'schedules', 'rooms', 'programs', 'courses', 'terms',
-        'reservations', 'roomGrids', 'outlookExceptions', 'emailListPresets',
+        'people', 'schedules', 'rooms', 'courses', 'terms',
+        'roomGrids', 'outlookExceptions', 'emailListPresets',
         'baylorAcronyms', 'editHistory', 'dedupeDecisions',
         'maintenanceReports', 'importTransactions', 'importRuns', 'importRowLineage',
-        'temperatureBuildingSettings', 'temperatureDevices', 'temperatureDeviceReadings',
-        'temperatureRoomSnapshots', 'temperatureImports', 'temperatureImportJobs',
-        'temperatureRoomAggregates'
+        'temperatureBuildingSettings', 'temperatureDevices', 'temperatureImportJobs'
       ];
     }
 
     match /{collection}/{docId} {
       allow read, write: if isAppCollection(collection) && isApproved();
     }
+
+    // Only the trusted service can book a free slot or remove an unlinked program.
+    match /{temperatureCollection}/{id} {
+      allow read, create, update: if temperatureCollection in [
+        'temperatureDeviceReadings', 'temperatureRoomSnapshots', 'temperatureRoomAggregates', 'temperatureImports'
+      ] && isApproved();
+    }
+    match /reservations/{id} { allow read: if isApproved(); }
+    match /programs/{id} { allow read, create, update: if isApproved(); }
 
     // Retired clients may still try to recreate the old ACL or log private profiles.
     match /settings/{name} {

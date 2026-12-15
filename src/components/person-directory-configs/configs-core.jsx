@@ -18,9 +18,8 @@ import {
   formatDirectorAssignmentList,
   matchesDirectorFilter
 } from '../../utils/directorAssignments';
-import { formatPhoneNumber, validateDirectoryEntry } from '../../utils/directoryUtils';
-import { buildCourseSectionKey } from '../../utils/courseUtils';
-import { normalizeTermLabel, termCodeFromLabel } from '../../utils/termUtils';
+import { formatPhoneNumber, hasPersonCreateIdentifier, validateDirectoryEntry } from '../../utils/directoryUtils';
+import { withTeachingAssignments } from '../../utils/teachingAssignments';
 import { buildCSVContent, downloadTextFile } from '../../utils/csvUtils';
 
 import SelectDropdown from "../SelectDropdown";
@@ -37,6 +36,10 @@ const normalizeCourseField = (value) => {
 
 const validateWithInactiveReason = (data, options = {}) => {
   const errors = validateDirectoryEntry(data, options);
+  if (!data.id && !data.name?.trim()) errors.name = 'Enter a name.';
+  if (!data.id && !hasPersonCreateIdentifier(data)) {
+    errors.email = 'Enter an email address for this new person.';
+  }
   if (data?.isActive === false && !String(data?.inactiveReason || '').trim()) {
     errors.inactiveReason = 'Reason is required when deactivating.';
   }
@@ -349,75 +352,6 @@ const ExportColumnsModal = ({
   );
 };
 
-const filterSchedulesBySelectedTerm = (scheduleData = [], selectedSemester = '') => {
-  if (!Array.isArray(scheduleData)) return [];
-  if (!selectedSemester) return scheduleData;
-
-  const normalizedSelected = normalizeTermLabel(selectedSemester) || String(selectedSemester).trim();
-  const selectedCode = termCodeFromLabel(normalizedSelected) || termCodeFromLabel(selectedSemester);
-
-  return scheduleData.filter((schedule) => {
-    const scheduleTerm = schedule.term || schedule.Term || schedule.semester || schedule.Semester || '';
-    const normalizedScheduleTerm = normalizeTermLabel(scheduleTerm) || String(scheduleTerm).trim();
-    if (normalizedScheduleTerm && normalizedScheduleTerm === normalizedSelected) return true;
-
-    const scheduleCode =
-      schedule.termCode ||
-      schedule.TermCode ||
-      schedule.semesterCode ||
-      schedule.SemesterCode ||
-      termCodeFromLabel(scheduleTerm);
-    if (selectedCode && scheduleCode && String(scheduleCode) === String(selectedCode)) return true;
-
-    return false;
-  });
-};
-
-const buildCourseCounts = (records = [], scheduleData = [], filterFn = () => true, selectedSemester = '') => {
-  if (!Array.isArray(records)) return [];
-  const termSchedules = filterSchedulesBySelectedTerm(scheduleData, selectedSemester);
-
-  return records
-    .filter(filterFn)
-    .map((faculty) => {
-      const facultyCourses = termSchedules.filter((schedule) => {
-        const scheduleInstructorIds = Array.isArray(schedule.instructorIds)
-          ? schedule.instructorIds
-          : [];
-        const primaryInstructorId = schedule.instructorId || schedule.InstructorId || '';
-        const effectiveIds = scheduleInstructorIds.length > 0
-          ? scheduleInstructorIds
-          : (primaryInstructorId ? [primaryInstructorId] : []);
-        if (effectiveIds.length > 0) {
-          return effectiveIds.includes(faculty.id);
-        }
-        const fallbackNames = Array.isArray(schedule.instructorNames)
-          ? schedule.instructorNames
-          : [schedule.instructorName || schedule.Instructor || ''].filter(Boolean);
-        return fallbackNames.includes(faculty.name);
-      });
-
-      const uniqueCourseKeys = new Set();
-      facultyCourses.forEach((schedule) => {
-        const key = buildCourseSectionKey(schedule);
-        if (!key) return;
-        uniqueCourseKeys.add(key);
-      });
-
-      return {
-        ...faculty,
-        courseCount: uniqueCourseKeys.size,
-        courses: facultyCourses.map((schedule) => ({
-          courseCode: schedule.courseCode || schedule.Course || '',
-          courseTitle: schedule.courseTitle || schedule['Course Title'] || '',
-          section: schedule.section || schedule.Section || '',
-          term: schedule.term || schedule.Term || '',
-          credits: schedule.credits || schedule.Credits || ''
-        }))
-      };
-    });
-};
-
 const useFacultyExtras = () => {
   const [showOnlyWithCourses, setShowOnlyWithCourses] = useState(false);
   const [pinDirectorsFirst, setPinDirectorsFirst] = useState(false);
@@ -568,7 +502,7 @@ const facultyDirectoryConfig = {
   useExtraState: useFacultyExtras,
   deriveData: ({ data, scheduleData, selectedSemester, programs }) => {
     const base = adaptPeopleToFaculty(data, scheduleData, programs, { includeInactive: true });
-    return buildCourseCounts(base, scheduleData, undefined, selectedSemester);
+    return withTeachingAssignments(base, scheduleData, selectedSemester, data);
   },
   applyFilters: (records, { filters, extraState }) => {
     let filtered = [...records];
@@ -660,9 +594,9 @@ const facultyDirectoryConfig = {
                 ))}
               </div>
             )}
-            {faculty.isAlsoStaff && <div className="text-xs text-baylor-gold font-medium">Also Staff</div>}
-            {faculty.isAdjunct && <div className="text-xs text-baylor-gold font-medium">Adjunct</div>}
-            {faculty.isTenured && <div className="text-xs text-baylor-gold font-medium">Tenured</div>}
+            {faculty.isAlsoStaff && <div className="text-xs text-amber-900 font-medium">Also Staff</div>}
+            {faculty.isAdjunct && <div className="text-xs text-amber-900 font-medium">Adjunct</div>}
+            {faculty.isTenured && <div className="text-xs text-amber-900 font-medium">Tenured</div>}
             {faculty.hasPhD && <div className="text-xs text-green-600 font-medium">PhD</div>}
             {faculty.isRemote && (
               <div className="text-xs text-link-green font-medium flex items-center gap-1">
@@ -697,8 +631,11 @@ const facultyDirectoryConfig = {
               onChange={handleCreateChange}
               className="w-full p-2 border rounded bg-baylor-gold/10 border-baylor-gold mb-2"
               placeholder="Full Name"
+              aria-label="Full name"
+              aria-invalid={Boolean(errors.name)}
               autoFocus
             />
+            {errors.name && <p role="alert" className="text-red-600 text-xs mb-2">{errors.name}</p>}
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {renderStatusToggles({
                 toggles: statusToggles,
@@ -776,6 +713,7 @@ const facultyDirectoryConfig = {
         </button>
         <button
           onClick={handlers.handleCreate}
+          disabled={handlers.isSaving}
           className="btn-primary"
         >
           <Plus size={18} /> Add Faculty
@@ -1062,7 +1000,7 @@ const staffDirectoryConfig = {
               <div className="text-xs text-red-600 font-medium">Inactive</div>
             )}
             {staff.isAlsoFaculty && (
-              <div className="text-xs text-baylor-gold font-medium">Also Faculty</div>
+              <div className="text-xs text-amber-900 font-medium">Also Faculty</div>
             )}
             {staff.isFullTime === false && (
               <div className="text-xs text-baylor-green font-medium">Part Time</div>
@@ -1100,8 +1038,11 @@ const staffDirectoryConfig = {
               onChange={handleCreateChange}
               className="w-full p-2 border rounded bg-baylor-gold/10 border-baylor-gold mb-2"
               placeholder="Full Name"
+              aria-label="Full name"
+              aria-invalid={Boolean(errors.name)}
               autoFocus
             />
+            {errors.name && <p role="alert" className="text-red-600 text-xs mb-2">{errors.name}</p>}
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {renderStatusToggles({
                 toggles: statusToggles,
@@ -1136,6 +1077,7 @@ const staffDirectoryConfig = {
       </button>
       <button
         onClick={handlers.handleCreate}
+        disabled={handlers.isSaving}
         className="btn-primary"
       >
         <Plus size={18} />
@@ -1281,7 +1223,7 @@ const adjunctDirectoryConfig = {
   useExtraState: useAdjunctExtras,
   deriveData: ({ data, scheduleData, selectedSemester, programs }) => {
     const base = adaptPeopleToFaculty(data, scheduleData, programs, { includeInactive: true });
-    return buildCourseCounts(base, scheduleData, (faculty) => faculty.isAdjunct, selectedSemester);
+    return withTeachingAssignments(base.filter((faculty) => faculty.isAdjunct), scheduleData, selectedSemester, data);
   },
   applyFilters: (records, { filters, extraState }) => {
     let filtered = [...records];
@@ -1334,12 +1276,12 @@ const adjunctDirectoryConfig = {
             {faculty.program && (
               <div className="text-xs text-baylor-green font-medium">{faculty.program.name}</div>
             )}
-            <div className="text-xs text-baylor-gold font-medium">Adjunct</div>
+            <div className="text-xs text-amber-900 font-medium">Adjunct</div>
             {faculty.isAlsoStaff && (
-              <div className="text-xs text-baylor-gold font-medium">Also Staff</div>
+              <div className="text-xs text-amber-900 font-medium">Also Staff</div>
             )}
             {faculty.isTenured && (
-              <div className="text-xs text-baylor-gold font-medium">Tenured</div>
+              <div className="text-xs text-amber-900 font-medium">Tenured</div>
             )}
             {faculty.isRemote && (
               <div className="text-xs text-link-green font-medium flex items-center gap-1">
@@ -1374,8 +1316,11 @@ const adjunctDirectoryConfig = {
               onChange={handleCreateChange}
               className="w-full p-2 border rounded bg-baylor-gold/10 border-baylor-gold mb-2"
               placeholder="Full Name"
+              aria-label="Full name"
+              aria-invalid={Boolean(errors.name)}
               autoFocus
             />
+            {errors.name && <p role="alert" className="text-red-600 text-xs mb-2">{errors.name}</p>}
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {renderStatusToggles({
                 toggles: statusToggles,
@@ -1423,7 +1368,7 @@ const adjunctDirectoryConfig = {
         onChange={(event) => extraState.setShowOnlyWithCourses(event.target.checked)}
         className="h-4 w-4 rounded border-gray-300 text-baylor-green focus:ring-baylor-green"
       />
-      Only show adjunct with at least 1 course
+      Only adjuncts teaching this semester
     </label>
   ),
   trailingActions: ({ handlers, data, extraState }) => {
@@ -1449,6 +1394,7 @@ const adjunctDirectoryConfig = {
         </button>
         <button
           onClick={handlers.handleCreate}
+          disabled={handlers.isSaving}
           className="btn-primary"
         >
           <Plus size={18} />

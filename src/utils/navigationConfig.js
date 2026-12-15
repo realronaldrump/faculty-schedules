@@ -25,7 +25,7 @@ import {
   ArrowLeftRight,
 } from "lucide-react";
 
-export const navigationItems = [
+const sections = [
   {
     id: "home",
     label: "Home",
@@ -194,6 +194,7 @@ export const navigationItems = [
           },
           {
             id: "rooms-reservations",
+            hubOnly: true,
             label: "Reservations",
             path: "scheduling/rooms?tab=reservations",
             description: "Manage room reservation requests.",
@@ -235,6 +236,7 @@ export const navigationItems = [
           },
           {
             id: "student-worker-payroll",
+            keywords: "student worker analytics wages payroll",
             label: "Payroll",
             path: "scheduling/student-workers?tab=payroll",
             description: "Review payroll insights for student workers.",
@@ -260,6 +262,7 @@ export const navigationItems = [
       },
       {
         id: "student-worker-analytics",
+        aliasOnly: true,
         label: "Student Worker Analytics",
         path: "analytics/student-worker-analytics",
         canonicalId: "analytics/student-worker-analytics",
@@ -431,3 +434,9 @@ export const navigationItems = [
     ],
   },
 ];
+
+// Keep the most-used sections together without breaking old links or pins.
+const order = ["home","people","scheduling","courses","workflows","analytics","facilities","administration"];
+export const navigationItems = sections.slice().sort((a,b) =>
+  (order.indexOf(a.id) < 0 ? order.length : order.indexOf(a.id)) -
+  (order.indexOf(b.id) < 0 ? order.length : order.indexOf(b.id)));

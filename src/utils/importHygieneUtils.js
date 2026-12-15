@@ -367,6 +367,13 @@ export const buildPersonImportUpdates = (existingPerson = {}, incomingPerson = {
   const standardizedMerged = standardizeImportedPerson(merged, {
     updateTimestamp: false
   });
+  // Directory files have no authority to change existing roles or employment.
+  if (options.preserveMembership) {
+    for (const field of ['roles','isActive','inactiveAt','inactiveReason']) {
+      if (field in existingPerson) standardizedMerged[field]=existingPerson[field];
+      else delete standardizedMerged[field];
+    }
+  }
   const updates = {};
   const diff = [];
   Object.entries(standardizedMerged).forEach(([key, value]) => {

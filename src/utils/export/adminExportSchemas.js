@@ -424,13 +424,13 @@ export const INDIVIDUAL_EXPORT_OPTIONS = Object.freeze([
   {
     id: SHEET_IDS.people,
     label: "People",
-    description: "Directory records, role flags, and contact fields.",
+    description: "Full directory across all semesters, including inactive people, Baylor IDs and contact details.",
     sheetIds: [SHEET_IDS.people],
   },
   {
     id: SHEET_IDS.studentWorkerAssignments,
     label: "Student Worker Assignments",
-    description: "Student worker jobs, schedules, and supervisor details.",
+    description: "Jobs, schedules, supervisors, hourly rates and estimated weekly pay.",
     sheetIds: [SHEET_IDS.studentWorkerAssignments],
   },
   {

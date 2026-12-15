@@ -1,23 +1,14 @@
 import { useState } from "react";
-import { ArrowRight, MailCheck, Play } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { MailCheck, Play } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useTutorial } from "../contexts/TutorialContext";
 import { useUI } from "../contexts/UIContext";
 import { VerificationActions } from "./AccountStatusScreen";
 
-const shortcuts = [
-  ["Faculty Schedules", "/scheduling/faculty"],
-  ["People Directory", "/people/directory"],
-  ["Room Schedules", "/scheduling/rooms"],
-  ["Tutorials & Help", "/help/tutorials"],
-];
-
 export default function WelcomePanel() {
   const { user, userProfile, delegated, verified, finishWelcome } = useAuth();
   const { startTutorial } = useTutorial();
   const { showNotification } = useUI();
-  const navigate = useNavigate();
   const key = "verification-later:" + user.uid;
   const [later, setLater] = useState(() => {
     try {
@@ -49,21 +40,6 @@ export default function WelcomePanel() {
           <button className="btn-ghost" onClick={dismiss}>
             Skip tour
           </button>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          {shortcuts.map(([label, path]) => (
-            <button
-              className="flex items-center justify-between rounded-lg bg-baylor-green/5 text-baylor-green hover:bg-baylor-green/10 px-3 py-3 text-sm font-semibold"
-              key={label}
-              onClick={() => {
-                dismiss();
-                navigate(path);
-              }}
-            >
-              {label}
-              <ArrowRight size={15} />
-            </button>
-          ))}
         </div>
       </section>
     );

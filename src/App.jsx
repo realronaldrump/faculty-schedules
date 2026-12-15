@@ -52,6 +52,7 @@ function App() {
     setIncludeArchived,
     selectedTermMeta,
     loading: scheduleLoading,
+    error: scheduleError, needsSchedules, refreshSchedules,
   } = useSchedules();
 
   const {
@@ -411,6 +412,9 @@ function App() {
         {/* Main Content */}
         <main className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-7xl px-4 md:px-6 py-6">
+            {currentPage !== "live-view" && needsSchedules && scheduleError && <div className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-900" role="alert">
+              Schedule data couldn’t be refreshed. <button className="underline" onClick={()=>refreshSchedules()}>Try again</button>
+            </div>}
             <PageRouter
               currentPage={currentPage}
               loading={scheduleLoading}

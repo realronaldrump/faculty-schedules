@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BaylorIDManager from "../BaylorIDManager";
 
@@ -54,7 +54,7 @@ describe("BaylorIDManager", () => {
       },
     ];
     loadPeopleMock.mockResolvedValue(undefined);
-    handleBaylorIdUpdateMock.mockResolvedValue({});
+    handleBaylorIdUpdateMock.mockReset().mockResolvedValue({});
     showNotificationMock.mockClear();
   });
 
@@ -102,21 +102,27 @@ describe("BaylorIDManager", () => {
     });
   });
 
-  it("removes an existing Baylor ID when the draft is saved blank", async () => {
+  it("requires confirmation for a cleared draft and preserves the existing ID on cancel", () => {
     render(<BaylorIDManager embedded />);
-
     fireEvent.click(screen.getByTitle("Edit Baylor ID"));
-    fireEvent.change(screen.getByPlaceholderText("9 digits"), {
-      target: { value: "" },
-    });
+    const input = screen.getByPlaceholderText("9 digits");
+    fireEvent.change(input, { target: { value: "" } });
     fireEvent.click(screen.getByTitle("Save"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Remove Baylor ID");
+    expect(handleBaylorIdUpdateMock).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(handleBaylorIdUpdateMock).not.toHaveBeenCalled();
+  });
 
-    await waitFor(() => {
-      expect(handleBaylorIdUpdateMock).toHaveBeenCalledWith(
-        "person_with_id",
-        null,
-        { remove: true },
-      );
-    });
+  it.each(["0123456789", "letters", "abc123456789"])("rejects invalid input %s without changing it", (value) => {
+    render(<BaylorIDManager embedded />);
+    fireEvent.click(screen.getByTitle("Edit Baylor ID"));
+    const input = screen.getByPlaceholderText("9 digits");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue(value);
+    expect(screen.getByRole("alert")).toHaveTextContent("9 digits");
+    expect(handleBaylorIdUpdateMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

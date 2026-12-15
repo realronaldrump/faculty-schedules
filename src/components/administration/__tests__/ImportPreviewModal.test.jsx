@@ -64,8 +64,7 @@ const openFieldDetails = async () => {
   await waitFor(() => {
     expect(screen.getByRole("button", { name: /apply selected changes/i })).toBeEnabled();
   });
-  const unnamedButtons = screen.getAllByRole("button", { name: "" });
-  fireEvent.click(unnamedButtons[1]);
+  fireEvent.click(screen.getByRole("button", { name: /details for jane doe/i }));
 };
 
 describe("ImportPreviewModal field selection", () => {

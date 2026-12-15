@@ -76,8 +76,12 @@ assert.ok(
 
 if (apply) {
   assert.equal(recent, 0, "There are recent sessions. Defer the release.");
-  const check = await fetch(dashboardOrigin + "/api/access", { redirect: "error" });
-  assert.equal(check.status, 204, "Deploy and confirm the new access service first.");
+  const endpoints = ["/api/access", "/api/operations"];
+  const checks = await Promise.all(
+    endpoints.map((endpoint) => fetch(dashboardOrigin + endpoint, { redirect: "error" })),
+  );
+  for (const [index, check] of checks.entries())
+    assert.equal(check.status, 204, "Deploy and confirm " + endpoints[index] + " first.");
   if (!allowed.includes(host)) {
     await domains([...allowed, host]);
     const confirmed = await domains();

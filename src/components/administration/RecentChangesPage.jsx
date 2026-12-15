@@ -13,6 +13,13 @@ const RecentChangesPage = () => {
   const [selectedCollection, setSelectedCollection] = useState('all');
   const [selectedSource, setSelectedSource] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
+  const [status, setStatus] = useState('loading');
+
+  const refresh = useCallback(async (force = false) => {
+    setStatus('loading');
+    const loaded = await loadRecentChanges({ force });
+    setStatus(loaded ? 'ready' : 'error');
+  }, [loadRecentChanges]);
 
   const handleNavigate = useCallback((path) => {
     const normalized = path.startsWith('/') ? path : `/${path}`;
@@ -20,8 +27,8 @@ const RecentChangesPage = () => {
   }, [navigate]);
 
   useEffect(() => {
-    loadRecentChanges();
-  }, [loadRecentChanges]);
+    void refresh();
+  }, [refresh]);
 
   // Get summary statistics
   const summary = useMemo(() => getChangeSummary(recentChanges), [recentChanges]);
@@ -88,9 +95,10 @@ const RecentChangesPage = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <div className="flex items-center space-x-4">
           <button 
+            aria-label="Back to dashboard"
             onClick={() => handleNavigate('dashboard')}
             className="btn-ghost p-2"
           >
@@ -99,26 +107,37 @@ const RecentChangesPage = () => {
           <div>
             <h1 className="text-2xl font-bold text-baylor-green">Recent Changes</h1>
             <p className="text-gray-600 mt-1">
-              Complete audit trail of all data modifications
+              Up to 100 recent entries from the shared change log.
             </p>
           </div>
         </div>
-        <button
-          onClick={() => setShowFilters(!showFilters)}
-          className="btn-secondary flex items-center space-x-2"
-        >
-          <Filter className="w-4 h-4" />
-          <span>Filters</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => refresh(true)} disabled={status === 'loading'} className="btn-secondary">
+            <RefreshCw className="w-4 h-4" /> Refresh
+          </button>
+          <button
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters(!showFilters)}
+            className="btn-secondary flex items-center space-x-2"
+          >
+            <Filter className="w-4 h-4" />
+            <span>Filters</span>
+          </button>
+        </div>
       </div>
 
+      {status === 'loading' && <p role="status">Loading recent changes…</p>}
+      {status === 'error' && (
+        <p role="alert" className="text-red-700">Could not load recent changes. Select Refresh to try again.</p>
+      )}
+      {status === 'ready' && <>
       {/* Summary Stats */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="university-card">
           <div className="university-card-content">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-gray-600">Total Changes</p>
+                <p className="text-sm font-medium text-gray-600">Recent entries</p>
                 <p className="text-2xl font-bold text-gray-900">{summary.total}</p>
               </div>
               <Clock className="w-8 h-8 text-baylor-green" />
@@ -142,7 +161,7 @@ const RecentChangesPage = () => {
           <div className="university-card-content">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-gray-600">This Week</p>
+                <p className="text-sm font-medium text-gray-600">Last 7 days</p>
                 <p className="text-2xl font-bold text-gray-900">{summary.thisWeek}</p>
               </div>
               <BarChart3 className="w-8 h-8 text-purple-600" />
@@ -171,7 +190,8 @@ const RecentChangesPage = () => {
             <div className="relative">
               <Search className="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
               <input
-                type="text"
+                type="search"
+                aria-label="Search changes"
                 placeholder="Search changes…"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -183,8 +203,9 @@ const RecentChangesPage = () => {
             {showFilters && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-gray-200">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Action</label>
+                  <label htmlFor="changes-action" className="block text-sm font-medium text-gray-700 mb-2">Action</label>
                   <SelectDropdown
+                    id="changes-action"
                     value={selectedAction}
                     onChange={(e) => setSelectedAction(e.target.value)}
                     className="input-field"
@@ -197,8 +218,9 @@ const RecentChangesPage = () => {
                 </div>
                 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Collection</label>
+                  <label htmlFor="changes-collection" className="block text-sm font-medium text-gray-700 mb-2">Collection</label>
                   <SelectDropdown
+                    id="changes-collection"
                     value={selectedCollection}
                     onChange={(e) => setSelectedCollection(e.target.value)}
                     className="input-field"
@@ -211,8 +233,9 @@ const RecentChangesPage = () => {
                 </div>
                 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Source</label>
+                  <label htmlFor="changes-source" className="block text-sm font-medium text-gray-700 mb-2">Source</label>
                   <SelectDropdown
+                    id="changes-source"
                     value={selectedSource}
                     onChange={(e) => setSelectedSource(e.target.value)}
                     className="input-field"
@@ -259,7 +282,7 @@ const RecentChangesPage = () => {
                                 {change.detailedDescription}
                               </p>
                             )}
-                            <p className="text-xs text-gray-500 mt-1">
+                            <p className="text-xs text-gray-600 mt-1">
                               Collection: {change.collection} • Source: {change.displaySource}
                             </p>
                             {change.metadata && change.metadata.fieldChanges && Object.keys(change.metadata.fieldChanges).length > 0 && (
@@ -305,7 +328,7 @@ const RecentChangesPage = () => {
                           </div>
                           <div className="text-right">
                             <p className="text-xs text-gray-500">{change.timeAgo}</p>
-                            <p className="text-xs text-gray-400">
+                            <p className="text-xs text-gray-600">
                               {new Date(change.timestamp).toLocaleTimeString()}
                             </p>
                           </div>
@@ -326,13 +349,22 @@ const RecentChangesPage = () => {
                 <p className="text-gray-500">
                   {searchTerm || selectedAction !== 'all' || selectedCollection !== 'all' || selectedSource !== 'all'
                     ? 'Try adjusting your search criteria or filters.'
-                    : 'No changes have been recorded yet.'}
+                    : 'The shared change log is empty.'}
                 </p>
+                {recentChanges.length > 0 && (
+                  <button className="mt-3 btn-secondary" onClick={() => {
+                    setSearchTerm('');
+                    setSelectedAction('all');
+                    setSelectedCollection('all');
+                    setSelectedSource('all');
+                  }}>Clear filters</button>
+                )}
               </div>
             </div>
           </div>
         )}
       </div>
+      </>}
     </div>
   );
 };

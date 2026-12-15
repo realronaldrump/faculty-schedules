@@ -21,6 +21,9 @@ describe("dashboard entry", () => {
   it("prepares a non-secret invitation for the exact mailbox", () => {
     expect(isBaylor("a@baylor.edu.example")).toBe(false);
     expect(isBaylor("a@baylor.edu")).toBe(true);
+    const message=decodeURIComponent(draftLink("a@baylor.edu","invite",Date.UTC(2026,11,21,20)));
+    expect(message).toContain("Dec 21, 2026");
+    expect(message).not.toContain("7 days");
     expect(decodeURIComponent(draftLink("a@baylor.edu", "invite"))).toContain(
       "https://faculty-schedules.vercel.app/?access=request",
     );

@@ -160,6 +160,29 @@ describe("pafUtils", () => {
     ]);
   });
 
+  it("prioritizes IDs over namesakes, resolves merged assignments, and skips canceled courses", () => {
+    const people = [
+      { id: "adj", name: "Alex Taylor" },
+      { id: "other", name: "Alex Taylor" },
+    ];
+    const ambiguous = [];
+    const byInstructor = buildPAFCoursesByInstructorId([
+      { id: "one", instructorId: "other", instructorName: "Alex Taylor" },
+      { id: "two", instructorIds: ["adj"], status: "Cancelled" },
+      { id: "three", instructorName: "Alex Taylor" },
+      { id: "four", instructorAssignments: [{ personId: "merged" }] },
+    ], people, {
+      resolvePersonId: (id) => id === "merged" ? "adj" : id,
+      onAmbiguousName: (section, name) => ambiguous.push([section.id, name]),
+    });
+    expect(byInstructor.get("adj").map((section) => section.id)).toEqual(["four"]);
+    expect(byInstructor.get("other").map((section) => section.id)).toEqual(["one"]);
+    expect(ambiguous).toEqual([["three", "Alex Taylor"]]);
+    expect(buildPAFCoursesByInstructorId([
+      { instructorId: "other", instructorName: "Alex Taylor" },
+    ], [people[0]]).has("adj")).toBe(false);
+  });
+
   it("does not guess when a name-only instructor match is ambiguous", () => {
     const people = [
       { id: "adj-1", firstName: "Alex", lastName: "Taylor" },

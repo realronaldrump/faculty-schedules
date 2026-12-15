@@ -4,12 +4,13 @@ import FacultyContactCard from "../FacultyContactCard";
 import Modal from "../shared/Modal";
 import ConfirmDialog from "../shared/ConfirmDialog";
 import DirectorRoleBadge from "../shared/DirectorRoleBadge";
-import { doc, deleteDoc } from "firebase/firestore";
-import { db, COLLECTIONS } from "../../firebase";
+import { deleteProgramSafely } from "../../utils/operationsClient";
+import { COLLECTIONS } from "../../firebase";
 import { logDelete } from "../../utils/changeLogger";
 import {
   getProgramNameKey,
   isReservedProgramName,
+  programHasAssignments,
   normalizeProgramName,
 } from "../../utils/programUtils";
 import {
@@ -27,7 +28,7 @@ import { useUI } from "../../contexts/UIContext";
 import SelectDropdown from "../SelectDropdown";
 const ProgramManagement = ({ embedded = false }) => {
   const { facultyData = [], programs = [], rawPeople = [], loadPrograms } = useData();
-  const { loadPeople } = usePeople();
+  const { loadPeople, allPeople = rawPeople } = usePeople();
   const {
     handleProgramCreate,
     handleProgramUpdate,
@@ -146,10 +147,7 @@ const ProgramManagement = ({ embedded = false }) => {
   const filteredPrograms = useMemo(() => {
     let programList = [...regularPrograms];
 
-    if (
-      selectedProgramFilter !== "all" &&
-      selectedProgramFilter !== "Unassigned"
-    ) {
+    if (selectedProgramFilter !== "all") {
       programList = programList.filter((p) => p === selectedProgramFilter);
     }
 
@@ -314,7 +312,11 @@ const ProgramManagement = ({ embedded = false }) => {
         updatedAt: new Date().toISOString(),
       };
 
-      await handleFacultyUpdate(updateData);
+      const moved = await handleFacultyUpdate(updateData);
+      if (moved === false) {
+        setDraggedFaculty(null);
+        return;
+      }
 
       showNotification(
         "success",
@@ -366,6 +368,7 @@ const ProgramManagement = ({ embedded = false }) => {
     setIsUpdatingName(false);
 
     if (result) {
+      if (selectedProgramFilter === program.name) setSelectedProgramFilter(normalizeProgramName(editNameValue));
       setEditingProgramName(null);
       setEditNameValue("");
     }
@@ -467,37 +470,40 @@ const ProgramManagement = ({ embedded = false }) => {
     }
   };
 
-  // Delete program
-  const deleteProgram = async () => {
-    if (!programToDelete) return;
-
-    const program = programData[programToDelete];
-    if (!program) return;
-
-    // Check if program has faculty
-    if (program.faculty.length > 0) {
+  const requestDelete = (program) => {
+    if (programHasAssignments(program, allPeople)) {
       showNotification(
-        "error",
-        "Cannot Delete",
-        "Cannot delete a program that has faculty members. Please reassign all faculty first.",
+        "warning",
+        "Program still in use",
+        "Reassign all linked people and directors first. Check adjuncts and inactive people too.",
       );
-      setProgramToDelete(null);
       return;
     }
+    setProgramToDelete(program);
+  };
 
+  const deleteProgram = async () => {
+    if (!programToDelete || isDeletingProgram) return;
+    const program = programToDelete;
     setIsDeletingProgram(true);
     try {
-      await deleteDoc(doc(db, COLLECTIONS.PROGRAMS, program.programId));
+      await deleteProgramSafely(program.id);
 
       await logDelete(
         `Program - ${program.name}`,
         COLLECTIONS.PROGRAMS,
-        program.programId,
-        program.rawProgram,
+        program.id,
+        program,
         "ProgramManagement.jsx - deleteProgram",
       );
 
-      await loadPrograms();
+      if (selectedProgramFilter === program.name) setSelectedProgramFilter("all");
+      try {
+        await loadPrograms({ force: true });
+      } catch {
+        showNotification("warning", "Program deleted", "Reload the page to refresh the program list.");
+        return;
+      }
       showNotification(
         "success",
         "Program Deleted",
@@ -507,8 +513,8 @@ const ProgramManagement = ({ embedded = false }) => {
       console.error("Error deleting program:", error);
       showNotification(
         "error",
-        "Error",
-        "Failed to delete program. Please try again.",
+        "Program not deleted",
+        error?.message || "Could not delete this program. Please try again.",
       );
     } finally {
       setIsDeletingProgram(false);
@@ -619,6 +625,7 @@ const ProgramManagement = ({ embedded = false }) => {
               />
               <input
                 type="text"
+                aria-label="Search programs or faculty"
                 placeholder="Search programs or faculty…"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
@@ -629,6 +636,7 @@ const ProgramManagement = ({ embedded = false }) => {
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-3">
               <SelectDropdown
+                aria-label="Program"
                 value={selectedProgramFilter}
                 onChange={(e) => setSelectedProgramFilter(e.target.value)}
                 className="px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#154734] focus:border-transparent bg-white text-sm"
@@ -760,7 +768,7 @@ const ProgramManagement = ({ embedded = false }) => {
                         <div className="mt-2">
                           {isEditingCode ? (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs text-gray-400 uppercase tracking-wide">
+                              <span className="text-xs text-gray-600 uppercase tracking-wide">
                                 Code
                               </span>
                               <input
@@ -794,7 +802,7 @@ const ProgramManagement = ({ embedded = false }) => {
                             </div>
                           ) : (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs text-gray-400 uppercase tracking-wide">
+                              <span className="text-xs text-gray-600 uppercase tracking-wide">
                                 Code
                               </span>
                               <code className="text-xs text-gray-500">
@@ -842,13 +850,9 @@ const ProgramManagement = ({ embedded = false }) => {
                       {/* Actions Menu */}
                       <div className="relative">
                         <button
-                          onClick={() =>
-                            setProgramToDelete(
-                              programToDelete === programName
-                                ? null
-                                : programName,
-                            )
-                          }
+                          onClick={() => requestDelete(program.rawProgram)}
+                          aria-label={"Delete program " + programName}
+                          disabled={isDeletingProgram}
                           className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                           title="Delete program"
                         >
@@ -987,11 +991,11 @@ const ProgramManagement = ({ embedded = false }) => {
                             );
                             return (
                               <div key={role}>
-                                <div className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-1.5">
+                                <div className="text-xs font-medium uppercase tracking-wide text-gray-600 mb-1.5">
                                   {DIRECTOR_ROLE_META[role].groupLabel}
                                 </div>
                                 {roleDirectors.length === 0 ? (
-                                  <div className="text-xs text-gray-400 italic px-1">
+                                  <div className="text-xs text-gray-600 italic px-1">
                                     None assigned
                                   </div>
                                 ) : (
@@ -1366,10 +1370,9 @@ const ProgramManagement = ({ embedded = false }) => {
         title="Delete Program"
         message={
           <>
-            Are you sure you want to delete <strong>{programToDelete}</strong>?
+            Are you sure you want to delete <strong>{programToDelete?.name}</strong>?
             <span className="mt-2 block text-sm text-gray-500">
-              This action cannot be undone. Programs with faculty members cannot
-              be deleted.
+              This action cannot be undone. Programs with linked people or directors cannot be deleted.
             </span>
           </>
         }
@@ -1378,7 +1381,7 @@ const ProgramManagement = ({ embedded = false }) => {
         variant="danger"
         icon={Trash2}
         onConfirm={deleteProgram}
-        onCancel={() => setProgramToDelete(null)}
+        onCancel={() => { if (!isDeletingProgram) setProgramToDelete(null); }}
       />
 
       {/* Faculty Contact Card Modal */}

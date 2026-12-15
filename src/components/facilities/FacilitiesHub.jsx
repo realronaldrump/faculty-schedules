@@ -58,7 +58,6 @@ const FacilitiesHub = ({ initialTab }) => {
     <div className="space-y-6">
       <PageHeader
         title="Facilities"
-        subtitle="Manage buildings, rooms, offices, and facility monitoring."
         className="mb-0"
       />
 
@@ -67,12 +66,6 @@ const FacilitiesHub = ({ initialTab }) => {
         activeTab={activeTab}
         onChange={handleTabChange}
       />
-
-      {activeTabConfig?.description && (
-        <div className="text-sm text-gray-500">
-          {activeTabConfig.description}
-        </div>
-      )}
 
       <div className="min-h-[400px]">
         <ActiveComponent />

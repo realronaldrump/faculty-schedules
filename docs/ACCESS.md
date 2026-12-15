@@ -16,6 +16,14 @@ The Vercel function `api/access.js` authenticates the Firebase ID token. `server
 
 The private decision history and previous access records live in `accessHistory` and `accessArchive`. Only the owner can read them. Previous Firebase logins without a profile are held for review in `accessHolds`. They remain inactive. General Recent Changes continues to show department edits.
 
+## Shared operations
+
+The existing Vercel project also serves `api/operations.js`. It shares the Firebase credential and identity checks with the access handler. All approved staff can book and cancel rooms, manage unlinked programs and move spaces. The booking transaction checks the date in Central time and serializes overlapping requests for the same room and day. Direct reservation writes and program deletion from the browser are blocked.
+
+- A room move updates meeting assignments, office references and bookings together. For a space with sensor history or a floor plan marker, preserve the original and add a new room.
+- Only the owner gets rare repair controls. The semester import review reports counts. Removal stays disabled because a single-semester reference is not evidence of disuse. Delete room temperature data only through the owner operation. The operation stops on ambiguous device history or missing dates, and refuses oversized writes instead of leaving a partial deletion.
+- Import rollback requires the affected fields to still match the committed version. If the preview or data changed, compare the records before generating a new preview. Approval of a schedule edit never implies permission to erase meetings hidden by a filter.
+
 ## Local verification
 
 Use Node 22+, Java 21+ and Playwright Chromium. Run `npm ci` and, if needed, `npx playwright install chromium`. In separate terminals start:
@@ -30,7 +38,9 @@ With both running, run these in sequence. Tests use synthetic identities and an 
 ```sh
 node scripts/test-firestore-rules.mjs
 npm run test:access
+npm run test:operations
 npm run test:onboarding
+npm run test:dashboard
 npm run lint
 npm run build
 npm test -- --run
@@ -41,7 +51,7 @@ npm test -- --run
 Run from the tested checkout. Vercel uses `FIREBASE_SERVICE_ACCOUNT_JSON` in production only. The administrative release tool reads the ignored local Firebase service account file. Keep credentials outside Git and the client bundle.
 
 1. Set `APPROVER_EMAIL` to the verified existing account address chosen by the owner. Run `node scripts/release-access.mjs "$APPROVER_EMAIL"` in read-only mode. Check the active, disabled, unpaired and archive counts. Defer while `recentUsers` is nonzero. This checks sign-in profile and presence updates over ten minutes.
-2. Push the tested commit to main after hours. Verify Vercel deployed that revision to `faculty-schedules.vercel.app`, the login page includes Request access and Forgot password, and `GET /api/access` returns 204. An unauthenticated POST must return 401. Do not change Firebase if the new handler is unavailable.
+2. Push the tested commit to main after hours. Verify Vercel deployed that revision to `faculty-schedules.vercel.app`, the login page includes Request access and Forgot password, and both `/api/access` and `/api/operations` return 204 on GET. An unauthenticated POST must return 401 for each. Do not change Firebase if the new handler is unavailable.
 3. Run `node scripts/release-access.mjs "$APPROVER_EMAIL" --apply`. This appends the production domain to the Firebase action-link allowlist, publishes the tested rules and verifies their source. The migration copies and verifies each private record before removing the original using a version precondition. It holds prior logins, repairs placeholder names and assigns the initial grant once. It never deletes authentication identities or sends email.
 4. Repeat the read-only check. Confirm matching active and disabled counts, zero remaining records to archive, migration complete, domain present, current rules and grant assigned. Verify the public site again. Test signups only in the emulators.
 

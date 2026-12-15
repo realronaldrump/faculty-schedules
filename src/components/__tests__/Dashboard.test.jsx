@@ -91,3 +91,12 @@ describe("Dashboard", () => {
     expect(tutorialPinButton).toHaveAttribute("title", "Pin for quick access");
   });
 });
+
+it.each([["Payroll","/scheduling/student-workers?tab=payroll"],["Reservations","/scheduling/rooms?tab=reservations"],["Group Meetings","/scheduling/faculty?tab=meetings"]])("opens %s directly from search",(term,path)=>{
+  navigateMock.mockClear();
+  render(<Dashboard/>);
+  const field=screen.getByLabelText(/search destinations/i);
+  fireEvent.change(field,{target:{value:term}});
+  fireEvent.keyDown(field,{key:"Enter"});
+  expect(navigateMock).toHaveBeenCalledWith(path);
+});

@@ -6,147 +6,32 @@
  *
  * Time conventions:
  * - All times use 12-hour AM/PM format (e.g., "9:30 AM")
- * - Day codes: M, T, W, R, F (Saturday/Sunday = null)
+ * - Day codes: M, T, W, R, F, S, U
  * - Interval matching: start <= T < end (exclusive end)
  * - Office hours: 8 AM - 5 PM Central Time
  */
 
 import { parseTime } from "./timeUtils";
-import { getLocationDisplay } from "./locationService";
-
-// Day code mapping from JavaScript Date.getDay()
-const DAY_CODE_MAP = {
-  0: null, // Sunday
-  1: "M", // Monday
-  2: "T", // Tuesday
-  3: "W", // Wednesday
-  4: "R", // Thursday
-  5: "F", // Friday
-  6: null, // Saturday
-};
+import { getLocationDisplay, splitMultiRoom } from "./locationService";
+import { dayCodeForDate, isMeetingInScope } from "./scheduleMeetings";
+import { teachesSection } from "./facultyFinderUtils";
 
 // Office hours in minutes from midnight (8 AM - 5 PM)
 const OFFICE_HOURS_START = 8 * 60; // 8:00 AM = 480 minutes
 const OFFICE_HOURS_END = 17 * 60; // 5:00 PM = 1020 minutes
 
-/**
- * Get the day code for a given Date object
- * @param {Date} date
- * @returns {string|null} Day code (M, T, W, R, F) or null for weekend
- */
-const getDayCodeFromDate = (date) => {
-  if (!date || !(date instanceof Date)) return null;
-  return DAY_CODE_MAP[date.getDay()];
-};
-
-/**
- * Check if a time (in minutes from midnight) is within office hours
- * @param {number} minutes - Minutes from midnight
- * @returns {boolean}
- */
-const isWithinOfficeHours = (minutes) => {
-  return minutes >= OFFICE_HOURS_START && minutes < OFFICE_HOURS_END;
-};
-
-/**
- * Check if a schedule item is active at a given time
- * @param {Object} schedule - Schedule item with meetingPatterns
- * @param {string} dayCode - Day code (M, T, W, R, F)
- * @param {number} currentMinutes - Current time in minutes from midnight
- * @returns {Object|null} Matching pattern with times, or null
- */
-const getActiveSchedulePattern = (schedule, dayCode, currentMinutes) => {
-  if (!schedule || !dayCode) return null;
-
-  // Check meetingPatterns array
-  if (schedule.meetingPatterns && Array.isArray(schedule.meetingPatterns)) {
-    for (const pattern of schedule.meetingPatterns) {
-      if (pattern.day !== dayCode) continue;
-
-      const startMinutes = parseTime(pattern.startTime);
-      const endMinutes = parseTime(pattern.endTime);
-
-      if (startMinutes === null || endMinutes === null) continue;
-
-      // Interval: start <= currentMinutes < end
-      if (currentMinutes >= startMinutes && currentMinutes < endMinutes) {
-        return {
-          ...pattern,
-          startMinutes,
-          endMinutes,
-        };
-      }
-    }
+// A flattened row carries all sibling days for its course card. Restrict
+// location lookups to this occurrence to avoid duplicate conflict warnings.
+function dayMeetings(schedule, date) {
+  const day = dayCodeForDate(date);
+  if (schedule.Day) {
+    if (schedule.Day !== day || !isMeetingInScope(schedule, date)) return [];
+    return [{ day, startTime: schedule["Start Time"], endTime: schedule["End Time"] }];
   }
-
-  return null;
-};
-
-/**
- * Find the next scheduled assignment for a faculty member after the given time
- * @param {Object} params
- * @param {string} params.facultyName - Faculty name to match
- * @param {Array} params.scheduleData - All schedule data
- * @param {string} params.dayCode - Current day code
- * @param {number} params.currentMinutes - Current time in minutes
- * @param {number} [params.horizonMinutes=1440] - How far ahead to look (default: 24 hours)
- * @returns {Object|null} Next assignment info or null
- */
-const getNextAssignment = ({
-  facultyName,
-  scheduleData,
-  dayCode,
-  currentMinutes,
-  horizonMinutes = 1440,
-}) => {
-  if (!facultyName || !scheduleData || !dayCode) return null;
-
-  let nextAssignment = null;
-  let nextStartMinutes = Infinity;
-
-  for (const schedule of scheduleData) {
-    // Check if this faculty teaches this schedule
-    const instructorNames = Array.isArray(schedule.instructorNames)
-      ? schedule.instructorNames
-      : [];
-    const fallbackName = schedule.Instructor || schedule.instructorName || "";
-    const allNames =
-      instructorNames.length > 0 ? instructorNames : [fallbackName];
-
-    const matchesFaculty = allNames.some(
-      (name) => name && name.toLowerCase() === facultyName.toLowerCase(),
-    );
-
-    if (!matchesFaculty) continue;
-
-    // Check meeting patterns for today
-    if (schedule.meetingPatterns && Array.isArray(schedule.meetingPatterns)) {
-      for (const pattern of schedule.meetingPatterns) {
-        if (pattern.day !== dayCode) continue;
-
-        const startMinutes = parseTime(pattern.startTime);
-        if (startMinutes === null) continue;
-
-        // Must be after current time and within horizon
-        if (startMinutes > currentMinutes && startMinutes < nextStartMinutes) {
-          if (startMinutes - currentMinutes <= horizonMinutes) {
-            nextStartMinutes = startMinutes;
-            nextAssignment = {
-              course: schedule.Course || schedule.courseCode || "",
-              section: schedule.Section || schedule.section || "",
-              room: getLocationDisplay(schedule) || schedule.Room || "",
-              startTime: pattern.startTime,
-              endTime: pattern.endTime,
-              startMinutes,
-            };
-          }
-        }
-      }
-    }
-  }
-
-  return nextAssignment;
-};
+  return (schedule.meetingPatterns || []).filter(
+    (pattern) => pattern.day === day && isMeetingInScope(schedule, date, pattern),
+  );
+}
 
 /**
  * Status types for faculty location
@@ -184,76 +69,31 @@ export const getFacultyLocationAtTime = ({
     };
   }
 
-  const dayCode = getDayCodeFromDate(asOfTime);
+  const dayCode = dayCodeForDate(asOfTime);
   const currentMinutes = asOfTime.getHours() * 60 + asOfTime.getMinutes();
-  const facultyName =
-    faculty.name ||
-    `${faculty.firstName || ""} ${faculty.lastName || ""}`.trim();
-
-  // Get faculty's office if assigned
   const office = faculty.office || faculty.officeSpaceId || null;
-
-  // Weekend handling
-  if (!dayCode) {
-    return {
-      status: LOCATION_STATUS.NOT_AVAILABLE,
-      statusLabel: "Weekend",
-      currentLocation: null,
-      nextLocation: null,
-      office,
-      hasConflict: false,
-      conflictDetails: null,
-    };
-  }
-
-  // Find current teaching assignments
   const currentAssignments = [];
-
+  let nextLocation = null;
   for (const schedule of scheduleData || []) {
-    // Check if this faculty teaches this schedule
-    const instructorNames = Array.isArray(schedule.instructorNames)
-      ? schedule.instructorNames
-      : [];
-    const fallbackName = schedule.Instructor || schedule.instructorName || "";
-    const allNames =
-      instructorNames.length > 0 ? instructorNames : [fallbackName];
-
-    const matchesFaculty = allNames.some(
-      (name) => name && name.toLowerCase() === facultyName.toLowerCase(),
-    );
-
-    if (!matchesFaculty) continue;
-
-    // Check if currently active
-    const activePattern = getActiveSchedulePattern(
-      schedule,
-      dayCode,
-      currentMinutes,
-    );
-    if (activePattern) {
-      currentAssignments.push({
+    if (!teachesSection(faculty, schedule)) continue;
+    for (const pattern of dayMeetings(schedule, asOfTime)) {
+      const startMinutes = parseTime(pattern.startTime);
+      const endMinutes = parseTime(pattern.endTime);
+      if (startMinutes == null || endMinutes == null || startMinutes >= endMinutes || currentMinutes >= endMinutes) continue;
+      const meeting = {
         course: schedule.Course || schedule.courseCode || "",
         section: schedule.Section || schedule.section || "",
         room: getLocationDisplay(schedule) || schedule.Room || "",
-        startTime: activePattern.startTime,
-        endTime: activePattern.endTime,
-        startMinutes: activePattern.startMinutes,
-        endMinutes: activePattern.endMinutes,
-        isOnline:
-          schedule.isOnline ||
-          (schedule.Room || "").toLowerCase().includes("online"),
-      });
+        startTime: pattern.startTime,
+        endTime: pattern.endTime,
+        startMinutes,
+        endMinutes,
+        isOnline: schedule.isOnline || (schedule.Room || "").toLowerCase().includes("online"),
+      };
+      if (startMinutes <= currentMinutes) currentAssignments.push(meeting);
+      else if (!nextLocation || startMinutes < nextLocation.startMinutes) nextLocation = meeting;
     }
   }
-
-  // Get next assignment
-  const nextLocation = getNextAssignment({
-    facultyName,
-    scheduleData,
-    dayCode,
-    currentMinutes,
-    horizonMinutes: 1440, // Look ahead 24 hours
-  });
 
   // Determine status
   if (currentAssignments.length > 0) {
@@ -267,9 +107,7 @@ export const getFacultyLocationAtTime = ({
     })[0];
 
     return {
-      status: primary.isOnline
-        ? LOCATION_STATUS.TEACHING
-        : LOCATION_STATUS.TEACHING,
+      status: LOCATION_STATUS.TEACHING,
       statusLabel: primary.isOnline ? "Teaching (Online)" : "Teaching",
       currentLocation: primary,
       nextLocation,
@@ -280,7 +118,8 @@ export const getFacultyLocationAtTime = ({
   }
 
   // Not teaching - check office hours
-  const withinOfficeHours = isWithinOfficeHours(currentMinutes);
+  const withinOfficeHours = dayCode !== "S" && dayCode !== "U" &&
+    currentMinutes >= OFFICE_HOURS_START && currentMinutes < OFFICE_HOURS_END;
 
   if (withinOfficeHours && office) {
     return {
@@ -386,56 +225,28 @@ export const getRoomOccupancy = ({
   scheduleData,
   asOfTime = new Date(),
 }) => {
-  const dayCode = getDayCodeFromDate(asOfTime);
   const currentMinutes = asOfTime.getHours() * 60 + asOfTime.getMinutes();
-
   const roomMap = new Map();
-
-  if (!dayCode) {
-    // Weekend - no scheduled occupancy
-    return roomMap;
-  }
-
-  for (const schedule of scheduleData || []) {
-    const activePattern = getActiveSchedulePattern(
-      schedule,
-      dayCode,
-      currentMinutes,
-    );
-    if (!activePattern) continue;
-
-    const room = getLocationDisplay(schedule) || schedule.Room || "";
-    if (
-      !room ||
-      room.toLowerCase() === "tba" ||
-      room.toLowerCase().includes("online")
-    )
-      continue;
-
-    const instructorNames = Array.isArray(schedule.instructorNames)
-      ? schedule.instructorNames
-      : [];
-    const fallbackName = schedule.Instructor || schedule.instructorName || "";
-    const displayName =
-      instructorNames.length > 0 ? instructorNames.join(" / ") : fallbackName;
-
-    if (!roomMap.has(room)) {
-      roomMap.set(room, {
-        room,
-        occupants: [],
-        isOccupied: true,
+  for (const row of scheduleData || []) {
+    const active = dayMeetings(row, asOfTime).find((pattern) => {
+      const start = parseTime(pattern.startTime);
+      const end = parseTime(pattern.endTime);
+      return start != null && end != null && currentMinutes >= start && currentMinutes < end;
+    });
+    if (!active) continue;
+    const rooms = splitMultiRoom(getLocationDisplay(row) || row.Room || "");
+    for (const room of rooms) {
+      if (!room || /^(tba|online|no room needed|general assignment)/i.test(room)) continue;
+      if (!roomMap.has(room)) roomMap.set(room, { room, occupants: [], isOccupied: true });
+      roomMap.get(room).occupants.push({
+        facultyName: row.instructorNames?.join(" / ") || row.Instructor || row.instructorName || "",
+        course: row.Course || row.courseCode || "",
+        section: row.Section || row.section || "",
+        startTime: active.startTime,
+        endTime: active.endTime,
       });
     }
-
-    roomMap.get(room).occupants.push({
-      facultyName: displayName,
-      course: schedule.Course || schedule.courseCode || "",
-      section: schedule.Section || schedule.section || "",
-      startTime: activePattern.startTime,
-      endTime: activePattern.endTime,
-    });
   }
-
   return roomMap;
 };
 
@@ -516,8 +327,8 @@ export const sortFacultyLocations = (
         break;
       }
       case "status": {
-        const orderA = statusOrder[a.locationStatus.status] || 99;
-        const orderB = statusOrder[b.locationStatus.status] || 99;
+        const orderA = statusOrder[a.locationStatus.status] ?? 99;
+        const orderB = statusOrder[b.locationStatus.status] ?? 99;
         comparison = orderA - orderB;
         break;
       }

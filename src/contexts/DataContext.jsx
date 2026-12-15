@@ -35,6 +35,8 @@ import {
   getInstructorDisplayName,
   UNASSIGNED,
 } from "../utils/dataAdapter";
+import { useLocation } from "react-router-dom";
+import { enrichSchedules } from "../utils/dataImportUtils";
 import { fetchRecentChanges } from "../utils/recentChanges";
 import { buildDirectorIndex } from "../utils/directorAssignments";
 import { buildCourseSectionKey, parseCourseCode } from "../utils/courseUtils";
@@ -79,10 +81,12 @@ export const DataProvider = ({ children }) => {
     allPeople,
     peopleIndex,
     loading: peopleLoading,
+    loadPeople,
   } = usePeople();
 
   const {
-    rawScheduleData,
+    rawScheduleData: sections,
+    needsSchedules,
     selectedSemester,
     setSelectedSemester,
     availableSemesters,
@@ -108,6 +112,13 @@ export const DataProvider = ({ children }) => {
   const warnedRoomDocIdMismatchRef = useRef(new Set());
   const [editHistoryLoaded, setEditHistoryLoaded] = useState(false);
   const [recentChangesLoaded, setRecentChangesLoaded] = useState(false);
+
+  const {pathname} = useLocation();
+  const needsRooms = needsSchedules || pathname.startsWith("/facilities/") || pathname.startsWith("/people/") ||
+    pathname === "/tools/room-grid-generator" || pathname === "/scheduling/student-workers" || pathname === "/analytics/student-worker-analytics";
+  const rawScheduleData = useMemo(() => sections.length
+    ? enrichSchedules(sections, allPeople, spacesList, rawPrograms, rawCourses).schedules
+    : [],[sections, allPeople, spacesList, rawPrograms, rawCourses]);
 
   // Combined Loading State
   const loading = peopleLoading || schedulesLoading;
@@ -181,7 +192,7 @@ export const DataProvider = ({ children }) => {
         ]),
       );
       const instructorNames = Array.from(
-        new Set([...resolvedNames, ...fallbackNames]),
+        new Set(resolvedNames.length ? resolvedNames : fallbackNames),
       ).filter((name) => name && name !== UNASSIGNED);
 
       const primaryInstructorId =
@@ -317,7 +328,8 @@ export const DataProvider = ({ children }) => {
           const scopedPatterns = assignedPatterns.filter((candidate) => {
             const sameTime =
               candidate.startTime === pattern.startTime &&
-              candidate.endTime === pattern.endTime;
+              candidate.endTime === pattern.endTime &&
+              candidate.startDate === pattern.startDate && candidate.endDate === pattern.endDate;
             const sameIds = JSON.stringify(
               [...(candidate.spaceIds || [])].sort(),
             ) === JSON.stringify([...patternSpaceIds].sort());
@@ -336,6 +348,7 @@ export const DataProvider = ({ children }) => {
             id: `${schedule.id}-${idx}`,
             spaceIds: patternSpaceIds,
             spaceDisplayNames: patternSpaceDisplayNames,
+            _meetingIndices: scopedPatterns.map(item => assignedPatterns.indexOf(item)),
             meetingPatterns: scopedPatterns,
             Day: pattern.day,
             "Start Time": pattern.startTime,
@@ -532,42 +545,36 @@ export const DataProvider = ({ children }) => {
       });
   }, [rawPeople, selectedSemester]);
 
-  const loadPrograms = useCallback(
-    async ({ force = false } = {}) => {
-      if (programsLoaded && !force) return;
-      try {
-        const programs = await fetchPrograms();
-        setRawPrograms(programs);
-        setProgramsLoaded(true);
-      } catch (e) {
-        console.error("Programs load error:", e);
-        setDataError(e.message);
-      }
-    },
-    [programsLoaded],
-  );
+  const programRequest = useRef(null);
+  const courseRequest = useRef(null);
+  const loadPrograms = useCallback(async ({force=false}={})=>{
+    if (programsLoaded && !force) return;
+    if (!programRequest.current || force) {
+      const request=fetchPrograms();
+      programRequest.current=request;
+      request.then(data=>{
+        if(programRequest.current===request){setRawPrograms(data);setProgramsLoaded(true);}
+      }).catch(e=>setDataError(e.message)).finally(()=>{
+        if(programRequest.current===request)programRequest.current=null;
+      });
+    }
+    return programRequest.current;
+  },[programsLoaded]);
 
-  const loadCourses = useCallback(
-    async ({ force = false } = {}) => {
-      if (coursesLoaded && !force) return;
+  const loadCourses = useCallback(async ({force=false}={})=>{
+    if(coursesLoaded && !force)return;
+    if(!courseRequest.current || force) {
       setCoursesLoading(true);
-      try {
-        const snapshot = await getDocs(collection(db, "courses"));
-        const courses = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        }));
-        setRawCourses(courses);
-        setCoursesLoaded(true);
-      } catch (e) {
-        console.error("Courses load error:", e);
-        setDataError(e.message);
-      } finally {
-        setCoursesLoading(false);
-      }
-    },
-    [coursesLoaded],
-  );
+      const request=getDocs(collection(db,"courses")).then(snap=>snap.docs.map(row=>({...row.data(),id:row.id})));
+      courseRequest.current=request;
+      request.then(data=>{
+        if(courseRequest.current===request){setRawCourses(data);setCoursesLoaded(true);}
+      }).catch(e=>setDataError(e.message)).finally(()=>{
+        if(courseRequest.current===request){courseRequest.current=null;setCoursesLoading(false);}
+      });
+    }
+    return courseRequest.current.catch(()=>null);
+  },[coursesLoaded]);
 
   // Load rooms from Firestore
   const normalizeRoomsSnapshot = useCallback((snapshot) => {
@@ -621,20 +628,20 @@ export const DataProvider = ({ children }) => {
   }, [normalizeRoomsSnapshot]);
 
   useEffect(() => {
+    if (!needsRooms) return;
     startRoomsSubscription();
     return () => {
-      if (roomsUnsubscribeRef.current) {
-        roomsUnsubscribeRef.current();
-        roomsUnsubscribeRef.current = null;
-      }
+      roomsUnsubscribeRef.current?.();
+      roomsUnsubscribeRef.current = null;
     };
-  }, [startRoomsSubscription]);
+  }, [startRoomsSubscription, needsRooms]);
 
   useEffect(() => {
-    if (!rawScheduleData || rawScheduleData.length === 0) return;
-    if (coursesLoaded || coursesLoading) return;
-    loadCourses();
-  }, [rawScheduleData, coursesLoaded, coursesLoading, loadCourses]);
+    if (!needsSchedules) return;
+    void loadCourses();
+    void loadPeople();
+    void loadPrograms();
+  }, [needsSchedules,loadPeople,loadCourses,loadPrograms]);
 
   const loadRooms = useCallback(
     async ({ force = false } = {}) => {
@@ -675,14 +682,15 @@ export const DataProvider = ({ children }) => {
 
   const loadRecentChanges = useCallback(
     async ({ limit = 100, force = false } = {}) => {
-      if (recentChangesLoaded && !force) return;
+      if (recentChangesLoaded && !force) return true;
       try {
         const changes = await fetchRecentChanges(limit);
         setRecentChanges(changes);
         setRecentChangesLoaded(true);
+        return true;
       } catch (e) {
         console.error("Recent changes load error:", e);
-        setDataError(e.message);
+        return false;
       }
     },
     [recentChangesLoaded],

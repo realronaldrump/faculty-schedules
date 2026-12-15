@@ -32,6 +32,8 @@ import {
 import { useData } from "../../contexts/DataContext";
 import { useAppConfig } from "../../contexts/AppConfigContext";
 import { useUI } from "../../contexts/UIContext";
+import { operation } from "../../utils/operationsClient";
+import { useSchedules } from "../../contexts/ScheduleContext";
 import { usePeople } from "../../contexts/PeopleContext";
 import ConfirmDialog from "../shared/ConfirmDialog";
 import { HelpTooltip } from "../help/Tooltip";
@@ -49,14 +51,10 @@ import { isSpaceReservable, normalizeSpaceRecord } from "../../utils/spaceUtils"
 import { validateSpace } from "../../utils/canonicalSchema";
 import { standardizeRoom } from "../../utils/hygieneCore";
 import {
-  collection,
-  deleteDoc,
   doc,
-  getDocs,
-  query,
+  deleteField,
+  updateDoc,
   setDoc,
-  where,
-  writeBatch,
 } from "firebase/firestore";
 import { db } from "../../firebase";
 import SpaceUsageDetailModal from "./SpaceUsageDetailModal";
@@ -96,6 +94,7 @@ const SpaceManagement = () => {
   const [editingSpace, setEditingSpace] = useState(null);
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [isBulkAdding, setIsBulkAdding] = useState(false);
+  const { refreshSchedules } = useSchedules();
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -665,149 +664,11 @@ const SpaceManagement = () => {
         standardizedDoc.createdAt = new Date().toISOString();
       }
 
-      // If the canonical spaceKey changes, move the room document to the new deterministic ID.
-      const shouldMoveDoc =
-        !isAddingNew && isKeyChange && editingSpace?.id && editingSpace.id !== spaceKey;
-      if (shouldMoveDoc) {
-        standardizedDoc.createdAt =
-          editingSpace?.createdAt || standardizedDoc.createdAt || new Date().toISOString();
-        await setDoc(doc(db, "rooms", spaceKey), standardizedDoc, { merge: true });
-        await deleteDoc(doc(db, "rooms", editingSpace.id));
-      } else {
-        await setDoc(doc(db, "rooms", spaceKey), standardizedDoc, { merge: true });
-      }
-
-      // If the canonical spaceKey changed, update references in schedules/people.
       if (isKeyChange) {
-        const nowIso = new Date().toISOString();
-        let schedulesUpdated = 0;
-        let peopleUpdated = 0;
-
-        // Update schedules that reference the previous key.
-        const schedulesSnap = await getDocs(
-          query(
-            collection(db, "schedules"),
-            where("spaceIds", "array-contains", previousSpaceKey),
-          ),
-        );
-        if (!schedulesSnap.empty) {
-          let batch = writeBatch(db);
-          let ops = 0;
-          for (const scheduleDoc of schedulesSnap.docs) {
-            const s = scheduleDoc.data() || {};
-            const currentIds = Array.isArray(s.spaceIds) ? s.spaceIds : [];
-            if (!currentIds.includes(previousSpaceKey)) continue;
-
-            const nextIdsRaw = currentIds.map((id) =>
-              id === previousSpaceKey ? spaceKey : id,
-            );
-            const nextIds = [];
-            const seen = new Set();
-            nextIdsRaw
-              .map((id) => (id || "").toString().trim())
-              .filter(Boolean)
-              .forEach((id) => {
-                if (seen.has(id)) return;
-                seen.add(id);
-                nextIds.push(id);
-              });
-
-            const currentNames = Array.isArray(s.spaceDisplayNames)
-              ? s.spaceDisplayNames
-              : [];
-            const idToName = new Map();
-            currentIds.forEach((id, idx) => {
-              const key = (id || "").toString().trim();
-              if (!key) return;
-              const name = (currentNames[idx] || "").toString().trim();
-              if (!name) return;
-              if (!idToName.has(key)) idToName.set(key, name);
-            });
-            if (displayName) idToName.set(spaceKey, displayName);
-
-            const nextNames = nextIds.map((id) => idToName.get(id) || "");
-            const hasAnyName = nextNames.some((n) => (n || "").trim());
-
-            batch.update(doc(db, "schedules", scheduleDoc.id), {
-              spaceIds: nextIds,
-              spaceDisplayNames: hasAnyName ? nextNames : [],
-              updatedAt: nowIso,
-            });
-            ops += 1;
-            schedulesUpdated += 1;
-            if (ops >= 450) {
-              await batch.commit();
-              batch = writeBatch(db);
-              ops = 0;
-            }
-          }
-          if (ops > 0) await batch.commit();
-        }
-
-        // Update people officeSpaceId / officeSpaceIds references.
-        const peopleByPrimary = await getDocs(
-          query(
-            collection(db, "people"),
-            where("officeSpaceId", "==", previousSpaceKey),
-          ),
-        );
-        const peopleByList = await getDocs(
-          query(
-            collection(db, "people"),
-            where("officeSpaceIds", "array-contains", previousSpaceKey),
-          ),
-        );
-        const peopleDocs = new Map();
-        peopleByPrimary.docs.forEach((d) => peopleDocs.set(d.id, d));
-        peopleByList.docs.forEach((d) => peopleDocs.set(d.id, d));
-
-        if (peopleDocs.size > 0) {
-          let batch = writeBatch(db);
-          let ops = 0;
-          for (const personDoc of peopleDocs.values()) {
-            const p = personDoc.data() || {};
-            const updates = {};
-
-            if ((p.officeSpaceId || "") === previousSpaceKey) {
-              updates.officeSpaceId = spaceKey;
-            }
-
-            if (Array.isArray(p.officeSpaceIds) && p.officeSpaceIds.length > 0) {
-              const nextRaw = p.officeSpaceIds.map((id) =>
-                id === previousSpaceKey ? spaceKey : id,
-              );
-              const next = [];
-              const seen = new Set();
-              nextRaw
-                .map((id) => (id || "").toString().trim())
-                .filter(Boolean)
-                .forEach((id) => {
-                  if (seen.has(id)) return;
-                  seen.add(id);
-                  next.push(id);
-                });
-              updates.officeSpaceIds = next;
-            }
-
-            if (Object.keys(updates).length === 0) continue;
-            updates.updatedAt = nowIso;
-            batch.update(doc(db, "people", personDoc.id), updates);
-            ops += 1;
-            peopleUpdated += 1;
-            if (ops >= 450) {
-              await batch.commit();
-              batch = writeBatch(db);
-              ops = 0;
-            }
-          }
-          if (ops > 0) await batch.commit();
-        }
-
-        showNotification(
-          "success",
-          "References Updated",
-          `Updated ${schedulesUpdated} schedule${schedulesUpdated === 1 ? "" : "s"} and ${peopleUpdated} people record${peopleUpdated === 1 ? "" : "s"} to use ${spaceKey}.`,
-        );
+        await operation("moveRoom",{oldId:editingSpace.id,oldKey:previousSpaceKey,room:standardizedDoc});
+        await Promise.all([refreshSchedules(),loadPeople({force:true})]);
+      } else {
+        await setDoc(doc(db, "rooms", editingSpace?.id || spaceKey), standardizedDoc, { merge: true });
       }
 
       showNotification("success", "Space Saved", `${spaceKey} has been saved.`);
@@ -822,7 +683,7 @@ const SpaceManagement = () => {
       showNotification(
         "error",
         "Save Failed",
-        "Failed to save space. Please try again.",
+        error.message || "Failed to save space. Please try again.",
       );
     } finally {
       setSaving(false);
@@ -831,6 +692,8 @@ const SpaceManagement = () => {
     formData,
     isAddingNew,
     editingSpace,
+    refreshSchedules,
+    loadPeople,
     buildings,
     validateForm,
     resetForm,
@@ -1147,14 +1010,14 @@ const SpaceManagement = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <div className="flex items-center gap-3">
           <DoorOpen className="w-6 h-6 text-baylor-green" />
           <h2 className="text-xl font-semibold text-gray-900">
             Space Management
           </h2>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleRefresh}
             disabled={loading}
@@ -1632,6 +1495,20 @@ const SpaceManagement = () => {
         </div>
       )}
 
+      {spacesList.some(space=>space.isActive===false) && <details className="rounded-lg border bg-white p-4">
+        <summary className="cursor-pointer font-semibold text-baylor-green">Inactive spaces ({spacesList.filter(s=>s.isActive===false).length})</summary>
+        {spacesList.filter(s=>s.isActive===false).map(space=><div key={space.id} className="mt-3 flex items-center justify-between gap-3">
+          <span>{space.displayName}</span>
+          <button className="btn-secondary" disabled={saving} onClick={async()=>{
+            setSaving(true);
+            try{
+              await updateDoc(doc(db,"rooms",space.id),{isActive:true,deletedAt:deleteField(),updatedAt:new Date().toISOString()});
+              showNotification("success","Space restored",space.displayName);
+            }catch{showNotification("error","Restore failed","Please try again.");}
+            finally{setSaving(false);}
+          }}>Restore</button>
+        </div>)}
+      </details>}
       {/* Filters */}
       <div className="flex flex-wrap gap-3">
         {/* Search */}
@@ -1902,8 +1779,8 @@ const SpaceManagement = () => {
       {/* Delete Confirmation */}
       <ConfirmDialog
         isOpen={!!deleteConfirm}
-        title="Delete Space"
-        message={`Deactivate "${deleteConfirm?.spaceKey || deleteConfirm?.name}"? References will be preserved, but the space will be hidden from active lists.`}
+        title="Deactivate space?"
+        message={`Deactivate "${deleteConfirm?.spaceKey || deleteConfirm?.name}"? You can restore it under Inactive spaces.`}
         confirmText="Deactivate"
         variant="danger"
         onConfirm={() => handleDelete(deleteConfirm)}

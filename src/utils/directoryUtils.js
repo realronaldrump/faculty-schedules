@@ -56,6 +56,18 @@ export const resolveOfficeDetails = (person, spacesByKey) => {
     };
 };
 
+export const hasPersonCreateIdentifier = (person = {}) => [
+    person.email,
+    person.externalIds?.emails?.[0],
+    person.baylorId,
+    person.externalIds?.baylorId,
+    person.clssInstructorId,
+    person.externalIds?.clssInstructorId,
+].some((value) => typeof value === 'string' && value.trim() !== '');
+
+export const validateBaylorIdDraft = (value) =>
+    /^\d{9}$/.test(value) ? '' : 'Enter exactly 9 digits.';
+
 /**
  * Validate common directory entry fields
  * @param {Object} data - The data object to validate

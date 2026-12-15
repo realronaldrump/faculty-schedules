@@ -31,7 +31,8 @@ import { getMaxEnrollment } from "../../utils/enrollmentUtils";
 import { linkSchedules, unlinkSchedules } from "../../utils/scheduleLinkUtils";
 import { useData } from "../../contexts/DataContext";
 import { usePeople } from "../../contexts/PeopleContext";
-import { useScheduleOperations, usePeopleOperations } from "../../hooks";
+import { buildEditRow } from "../../utils/scheduleEdits";
+import { useScheduleOperations } from "../../hooks";
 import { useUI } from "../../contexts/UIContext";
 import { useAppConfig } from "../../contexts/AppConfigContext";
 import { useSchedules } from "../../contexts/ScheduleContext";
@@ -68,11 +69,11 @@ const CourseManagement = ({ embedded = false }) => {
     loadRecentChanges,
   } = useData();
   const { loadPeople } = usePeople();
-  const { handleDataUpdate, handleScheduleDelete } = useScheduleOperations();
-  const { handleRevertChange } = usePeopleOperations();
+  const { handleDataUpdate, handleScheduleDelete, handleRevertChange } = useScheduleOperations();
+  const [saving, setSaving] = useState(false);
   const { showNotification } = useUI();
   const { buildingConfigVersion } = useAppConfig();
-  const { refreshSchedules } = useSchedules();
+  const { refreshSchedules, availableSemesters = [], selectedSemester } = useSchedules();
   const [editingRowId, setEditingRowId] = useState(null);
   const [editFormData, setEditFormData] = useState({});
   const [historyVisible, setHistoryVisible] = useState(false);
@@ -312,6 +313,7 @@ const CourseManagement = ({ embedded = false }) => {
         const instructorInfo = entityParts[2] || "";
 
         return {
+          ...change,
           action: change.action,
           entity: change.entity,
           course: scheduleInfo,
@@ -320,7 +322,7 @@ const CourseManagement = ({ embedded = false }) => {
           oldValue: "", // Not available in new format
           newValue: "", // Not available in new format
           timestamp: change.timestamp,
-          isRevert: false,
+          isRevert: Boolean(change.metadata?.isRevert),
           displayAction: formatted.displayAction,
           timeAgo: formatted.timeAgo,
         };
@@ -378,17 +380,7 @@ const CourseManagement = ({ embedded = false }) => {
     );
   }, [scheduleData, spacesList]);
 
-  const uniqueTerms = useMemo(
-    () =>
-      [
-        ...new Set(
-          scheduleData
-            .filter((item) => item && item.Term)
-            .map((item) => item.Term),
-        ),
-      ].sort(),
-    [scheduleData],
-  );
+  const uniqueTerms = useMemo(() => [...new Set([...availableSemesters, ...scheduleData.map(item=>item.Term).filter(Boolean)])], [availableSemesters, scheduleData]);
 
   const uniqueSections = useMemo(
     () =>
@@ -748,43 +740,18 @@ const CourseManagement = ({ embedded = false }) => {
       });
     }
 
-    // Group by course, section, term, instructor, room, and time to collapse multi-day sessions into a single row
-    const dayOrderMap = { M: 1, T: 2, W: 3, R: 4, F: 5 };
-    const groupedMap = {};
-    data.forEach((item) => {
-      if (!item) return;
-      const baseScheduleId = item._originalId || item.id;
-      const instructorKey =
-        Array.isArray(item.instructorNames) && item.instructorNames.length > 0
-          ? item.instructorNames.join(" / ")
-          : item.Instructor || item.instructorName || "";
-      const key = `${item.Course}|${item.Section}|${item.Term}|${item.CRN}|${instructorKey}|${item["Start Time"]}|${item["End Time"]}|${item.Room || ""}`;
-      if (!groupedMap[key]) {
-        groupedMap[key] = {
-          ...item,
-          _daySet: new Set(item.Day ? [item.Day] : []),
-          _originalIds: new Set(baseScheduleId ? [baseScheduleId] : []),
-        };
-      } else if (item.Day) {
-        groupedMap[key]._daySet.add(item.Day);
-        if (baseScheduleId) groupedMap[key]._originalIds.add(baseScheduleId);
-      } else if (baseScheduleId) {
-        groupedMap[key]._originalIds.add(baseScheduleId);
-      }
-    });
-    data = Object.values(groupedMap).map((entry, index) => {
-      const dayPattern = Array.from(entry._daySet)
-        .sort((a, b) => dayOrderMap[a] - dayOrderMap[b])
-        .join("");
-      const { _daySet, _originalIds, ...rest } = entry;
-      const originalIds = Array.from(_originalIds || []);
-      // Generate unique ID for grouped entries to prevent duplicate key warnings
-      const uniqueId =
-        originalIds.length > 1
-          ? `grouped::${index}::${originalIds.join("::")}`
-          : (originalIds[0] || entry.id);
-      return { ...rest, Day: dayPattern, id: uniqueId };
-    });
+    // Display one row per meeting group. The writable document ID and the full
+    // group remain independent of visible days and filter order.
+    const groups = new Map();
+    for (const item of data) {
+      if (!item) continue;
+      const key = JSON.stringify([item._originalId || item.id, item._meetingIndices || []]);
+      if (!groups.has(key)) groups.set(key,{...item,id:key, days:new Set()});
+      if (item.Day) groups.get(key).days.add(item.Day);
+    }
+    data = Array.from(groups.values(), ({days, ...item})=>({
+      ...item, Day:[...days].sort((a,b)=>"MTWRFSU".indexOf(a)-"MTWRFSU".indexOf(b)).join(""),
+    }));
 
     // Sort data
     if (sortConfig.key) {
@@ -853,7 +820,7 @@ const CourseManagement = ({ embedded = false }) => {
     const isOnline =
       data.isOnline === true || String(data.isOnline).toLowerCase() === "true";
     const hasDay =
-      data.Day && typeof data.Day === "string" && /^([MTWRF]+)$/.test(data.Day);
+      data.Day && typeof data.Day === "string" && /^([MTWRFSU]+)$/.test(data.Day);
     const hasTimes = Boolean(data["Start Time"]) && Boolean(data["End Time"]);
     const requiresMeetings =
       !isOnline ||
@@ -862,7 +829,7 @@ const CourseManagement = ({ embedded = false }) => {
     if (requiresMeetings) {
       if (!hasDay) {
         errors.push(
-          "Valid day pattern is required (combination of M, T, W, R, F)",
+          "Select a day.",
         );
       }
       if (!hasTimes) {
@@ -892,8 +859,9 @@ const CourseManagement = ({ embedded = false }) => {
   const handleEditClick = (row) => {
     setEditingRowId(row.id);
     const metadata = computeCourseMetadata(row.Course || row.courseCode || "");
+    const before = buildEditRow(row);
     setEditFormData({
-      ...row,
+      ...before, _before:before,
       Credits: metadata.credits !== "" ? metadata.credits : (row.Credits ?? ""),
       maxEnrollment: getMaxEnrollment(row) ?? row.maxEnrollment ?? "",
       Program: metadata.program || row.Program || "",
@@ -909,7 +877,8 @@ const CourseManagement = ({ embedded = false }) => {
     setEditFormData({});
   };
 
-  const handleEditSave = () => {
+  const handleEditSave = async () => {
+    if (saving) return;
     const errors = validateScheduleData(editFormData);
 
     if (errors.length > 0) {
@@ -918,7 +887,12 @@ const CourseManagement = ({ embedded = false }) => {
       return;
     }
 
-    handleDataUpdate(editFormData);
+    setSaving(true);
+    const ok = await handleDataUpdate(editFormData);
+    setSaving(false);
+    if (!ok) return;
+    setInlineError(null);
+    void loadRecentChanges({force:true});
     setEditingRowId(null);
     setEditFormData({});
   };
@@ -979,7 +953,7 @@ const CourseManagement = ({ embedded = false }) => {
       isOpen: true,
       title: "Delete Schedule Entry",
       message:
-        "Are you sure you want to delete this schedule entry? This action cannot be undone.",
+        "Delete this entire section, including all meeting days and rooms?",
       onConfirm: () => {
         handleScheduleDelete(scheduleId);
         setInlineConfirm({ isOpen: false });
@@ -988,7 +962,8 @@ const CourseManagement = ({ embedded = false }) => {
     });
   };
 
-  const handleAddCourse = () => {
+  const handleAddCourse = async () => {
+    if (saving) return;
     const dayPattern = Array.isArray(newCourseData.Day)
       ? newCourseData.Day.join("")
       : newCourseData.Day;
@@ -1021,7 +996,12 @@ const CourseManagement = ({ embedded = false }) => {
       catalogNumber,
       "Course Type": program,
     };
-    handleDataUpdate(courseWithId);
+    setSaving(true);
+    const ok = await handleDataUpdate(courseWithId);
+    setSaving(false);
+    if (!ok) return;
+    setInlineError(null);
+    void loadRecentChanges({force:true});
     setNewCourseData({});
     setShowAddCourseForm(false);
   };
@@ -1243,7 +1223,7 @@ const CourseManagement = ({ embedded = false }) => {
         isOpen={inlineConfirm.isOpen}
         title={inlineConfirm.title}
         message={inlineConfirm.message}
-        confirmText="Delete"
+        confirmText={inlineConfirm.confirmText || "Delete"}
         variant="danger"
         onConfirm={inlineConfirm.onConfirm}
         onCancel={inlineConfirm.onCancel}
@@ -1261,7 +1241,7 @@ const CourseManagement = ({ embedded = false }) => {
       )}
 
       {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
           <div className="text-sm text-gray-600">Total Sessions</div>
           <div className="text-2xl font-bold text-baylor-green">
@@ -1295,7 +1275,7 @@ const CourseManagement = ({ embedded = false }) => {
       </div>
 
       {/* Main Content Card */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-3 sm:p-6">
         {/* Header with History Toggle and Add Course */}
         <div className="flex flex-col sm:flex-row justify-between sm:items-center mb-6 border-b border-baylor-gold pb-4 gap-4">
           <div>
@@ -1303,13 +1283,12 @@ const CourseManagement = ({ embedded = false }) => {
               Course Schedule Data
             </h2>
             <p className="text-sm text-gray-600 mt-1">
-              {filteredAndSortedData.length} of {scheduleData.length} courses
-              shown
+              {filteredAndSortedData.length} meeting groups
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => setShowAddCourseForm(!showAddCourseForm)}
+              onClick={() => {if (!newCourseData.Term) setNewCourseData(prev=>({...prev,Term:selectedSemester||uniqueTerms[0]||""}));setShowAddCourseForm(!showAddCourseForm);}}
               className="px-4 py-2 bg-baylor-green text-white font-bold rounded-lg hover:bg-baylor-green/90 transition-colors text-sm flex items-center"
             >
               <Plus size={16} className="mr-2" />
@@ -1560,7 +1539,7 @@ const CourseManagement = ({ embedded = false }) => {
             </div>
             <div className="flex gap-2">
               <button
-                onClick={handleAddCourse}
+                disabled={saving} onClick={handleAddCourse}
                 className="px-4 py-2 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 flex items-center"
               >
                 <Save size={16} className="mr-2" />
@@ -1582,7 +1561,7 @@ const CourseManagement = ({ embedded = false }) => {
 
         {/* Filters Section */}
         <div className="p-4 mb-6 bg-gray-50 rounded-lg border">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap gap-2 items-center justify-between mb-4">
             <h3 className="font-serif font-semibold text-baylor-green flex items-center">
               <Filter size={16} className="mr-2" />
               Filters & Search
@@ -1592,7 +1571,7 @@ const CourseManagement = ({ embedded = false }) => {
                 </span>
               )}
             </h3>
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Filter Presets */}
               <SelectDropdown
                 value={activeFilterPreset}
@@ -1637,7 +1616,7 @@ const CourseManagement = ({ embedded = false }) => {
           </div>
 
           {/* Basic Filters - Always Visible */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
             <div className="relative">
               <input
                 type="text"
@@ -1999,9 +1978,9 @@ const CourseManagement = ({ embedded = false }) => {
                           new Date(change.timestamp).toLocaleString()}
                       </p>
                     </div>
-                    {!change.isRevert && (
+                    {!change.isRevert && change.metadata?.scheduleEdit && (
                       <button
-                        onClick={() => handleRevertChange(change, index)}
+                        onClick={() => setInlineConfirm({isOpen:true,title:"Revert this edit?",message:change.entity, confirmText:"Revert",onCancel:()=>setInlineConfirm({isOpen:false}),onConfirm:async()=>{setInlineConfirm({isOpen:false});await handleRevertChange(change);await loadRecentChanges({force:true});}})}
                         className="p-2 rounded-full text-gray-600 hover:bg-gray-200 transition-colors"
                         title="Revert this change"
                       >
@@ -2256,7 +2235,7 @@ const CourseManagement = ({ embedded = false }) => {
                         <td className="p-1 text-center">
                           <div className="flex gap-1 justify-center">
                             <button
-                              onClick={handleEditSave}
+                              disabled={saving} onClick={handleEditSave}
                               className="p-2 text-green-600 hover:bg-green-100 rounded-full"
                               title="Save changes"
                             >
@@ -2470,7 +2449,7 @@ const CourseManagement = ({ embedded = false }) => {
         </p>
         <div className="max-h-60 overflow-y-auto grid grid-cols-2 gap-2">
           {availableExportFields.map((field) => (
-            <label key={field} className="flex items-center space-x-2">
+            <label key={field} className="flex flex-wrap items-center gap-2">
               <input
                 type="checkbox"
                 checked={selectedExportFields.includes(field)}

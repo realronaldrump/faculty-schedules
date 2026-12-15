@@ -171,7 +171,7 @@ export const parseCrossListCrns = (row, options = {}) => {
 
 // ==================== RELATIONAL DATA FETCHING ====================
 
-const enrichSchedules = (schedules, people, rooms, programs, courses = []) => {
+export const enrichSchedules = (schedules, people, rooms, programs, courses = []) => {
   const { peopleMap, resolvePersonId, canonicalPeople } =
     buildPeopleIndex(people);
   const spacesByKey = new Map();
@@ -431,9 +431,9 @@ export const fetchSchedulesByTerm = async (termInput) => {
     }
 
     const schedules = schedulesSnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
+      ...doc.data(), id: doc.id,
     }));
+    if (termInput?.rawOnly) return { schedules };
     // console.log(
     //   `✅ Fetched ${schedules.length} schedules for "${normalizedTerm || term}"`,
     // );

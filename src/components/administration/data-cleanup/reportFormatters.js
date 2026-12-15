@@ -790,32 +790,13 @@ export const summarizeBaylorIdCleanupReport = (report) => {
   return buildSummary("Baylor ID cleanup complete", items, nextStep);
 };
 
-export const summarizeOrphanScan = (scan, termLabel = "") => {
+export const summarizeImportReview = (scan) => {
   if (!scan) return null;
-  const items = [
-    { label: "Semester", value: termLabel || "Selected semester" },
-    { label: "Unused classes", value: Number(scan?.schedules?.length || 0) },
-    { label: "Unused people", value: Number(scan?.people?.length || 0) },
-    { label: "Unused rooms", value: Number(scan?.rooms?.length || 0) },
-    { label: "Total items", value: Number(scan?.total || 0) },
-  ];
-  const nextStep =
-    Number(scan?.total || 0) > 0
-      ? "If this looks correct, confirm cleanup to remove these unused imported items."
-      : "No unused imported items found for this semester.";
-  return buildSummary("Unused imported items check complete", items, nextStep);
-};
-
-export const summarizeOrphanCleanup = (result, termLabel = "") => {
-  if (!result) return null;
-  const items = [
-    { label: "Semester", value: termLabel || "Selected semester" },
-    { label: "Removed items", value: Number(result?.deleted || 0) },
-    { label: "Errors", value: Number(result?.errors || 0) },
-  ];
-  const nextStep =
-    Number(result?.errors || 0) > 0
-      ? "Some items could not be removed. Check details for the failures."
-      : "Cleanup finished. Run one more scan to confirm everything is clear.";
-  return buildSummary("Unused imported items removed", items, nextStep);
+  return buildSummary("Semester review", [
+    { label: "Semester", value: scan.term },
+    { label: "Sections reviewed", value: scan.sections },
+    { label: "Created by a recorded import", value: scan.confirmedImports },
+    { label: "Linked instructors", value: scan.instructors },
+    { label: "Linked spaces", value: scan.spaces },
+  ]);
 };

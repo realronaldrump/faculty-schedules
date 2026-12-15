@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   Upload,
   CheckCircle,
@@ -12,7 +12,7 @@ import {
 import {
   previewImportChanges,
   commitTransaction,
-  getImportTransactions,
+  getImportTransaction,
 } from "../../utils/import/core";
 import { projectSchedulePreviewRow } from "../../utils/importScheduleRowUtils";
 import { parseCSVRecords } from "../../utils/csvUtils";
@@ -26,6 +26,7 @@ import { useUI } from "../../contexts/UIContext";
 import { termCodeFromLabel } from "../../utils/termUtils";
 import { hashString, hashRecord } from "../../utils/hashUtils";
 import { trackAction, trackFailure } from "../../utils/activityTracking";
+import { getUserFacingErrorMessage } from "../../utils/errorMessages";
 import { pluralize } from "../../utils/pluralize";
 
 const PREVIEW_ROW_LIMIT = 100;
@@ -87,6 +88,7 @@ const ImportWizard = ({ embedded = false }) => {
   const [historyTransactionId, setHistoryTransactionId] = useState("");
   const [resultsSummary, setResultsSummary] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [clssSchemaReport, setClssSchemaReport] = useState(null);
   const [handledRouteIntent, setHandledRouteIntent] = useState("");
 
@@ -116,12 +118,8 @@ const ImportWizard = ({ embedded = false }) => {
 
     const resolveRouteIntent = async () => {
       try {
-        const transactions = await getImportTransactions();
+        const matchingTransaction = await getImportTransaction(transactionId);
         if (cancelled) return;
-
-        const matchingTransaction = transactions.find(
-          (transaction) => transaction.id === transactionId,
-        );
 
         if (!matchingTransaction) {
           showNotification?.(
@@ -149,6 +147,9 @@ const ImportWizard = ({ embedded = false }) => {
           return;
         }
 
+        setCsvData([]);
+        setFileName(matchingTransaction.importMetadata?.fileName || "Saved preview");
+        setClssSchemaReport(null);
         setPreviewTransaction(matchingTransaction);
         setImportType(matchingTransaction.type || null);
         setDetectedTerm(matchingTransaction.semester || "");
@@ -223,6 +224,8 @@ const ImportWizard = ({ embedded = false }) => {
       );
       return;
     }
+    setIsProcessing(true);
+    setPreviewError("");
     setFileName(file.name);
     setFileSize(file.size || 0);
     const reader = new FileReader();
@@ -285,6 +288,12 @@ const ImportWizard = ({ embedded = false }) => {
         setClssSchemaReport(null);
       }
     };
+    reader.onerror = () => {
+      setFileName("");
+      showNotification?.("error", "File unavailable", "Choose the file again or try another copy.");
+    };
+    reader.onloadend = () => setIsProcessing(false);
+    event.target.value = "";
     reader.readAsText(file);
   };
 
@@ -311,7 +320,18 @@ const ImportWizard = ({ embedded = false }) => {
     return false;
   };
 
+  const closePreview = () => {
+    if (isCommitting) return;
+    setShowPreviewModal(false);
+    setStep(2);
+  };
+
   const startPreview = async () => {
+    if (previewTransaction) {
+      setShowPreviewModal(true);
+      setStep(3);
+      return;
+    }
     if (importType === "schedule") {
       const missingRequired = Array.isArray(clssSchemaReport?.missingRequired)
         ? clssSchemaReport.missingRequired
@@ -335,8 +355,9 @@ const ImportWizard = ({ embedded = false }) => {
       return;
     }
     setIsProcessing(true);
+    setPreviewError("");
     try {
-      let semester = detectedTerm || selectedSemester;
+      const semester = detectedTerm || selectedSemester || "";
       const importMetadata = {
         fileName,
         fileHash,
@@ -350,34 +371,19 @@ const ImportWizard = ({ embedded = false }) => {
         importMetadata.missingRequired = clssSchemaReport.missingRequired || [];
         importMetadata.clssSchemaConfidence = clssSchemaReport.confidence || 0;
       }
-      if (importType === "schedule") {
-        const tx = await previewImportChanges(csvData, "schedule", semester, {
-          persist: true,
-          importMetadata,
-        });
-        setPreviewTransaction(tx);
-        setShowPreviewModal(true);
-      } else {
-        const tx = await previewImportChanges(
-          csvData,
-          "directory",
-          semester || "",
-          {
-            persist: true,
-            importMetadata,
-          },
-        );
-        setPreviewTransaction(tx);
-        setShowPreviewModal(true);
-      }
+      const tx = await previewImportChanges(csvData, importType, semester, {
+        persist: true,
+        importMetadata,
+      });
+      setPreviewTransaction(tx);
+      setShowPreviewModal(true);
       setStep(3);
-    } catch (e) {
-      console.error("Preview error:", e);
-      showNotification?.(
-        "error",
-        "Preview Failed",
-        e.message || "Could not generate preview",
-      );
+    } catch (error) {
+      console.error("Preview error:", error);
+      setPreviewError(getUserFacingErrorMessage(
+        error,
+        "Could not save the preview. Your file is still here. Try again.",
+      ));
     } finally {
       setIsProcessing(false);
     }
@@ -436,32 +442,28 @@ const ImportWizard = ({ embedded = false }) => {
       setShowPreviewModal(false);
       setPreviewTransaction(null);
       setStep(4);
-      if (importType === "schedule") {
-        await refreshSchedules();
-        await refreshTerms?.();
-        if (
-          stats.peopleAdded > 0 ||
-          stats.peopleModified > 0 ||
-          (result.entityCleanupReport?.peopleDuplicatesMerged || 0) > 0
-        ) {
-          await loadPeople({ force: true });
-        }
-      } else {
+      try {
         await Promise.all([
-          loadPeople({ force: true }),
-          (result.entityCleanupReport?.roomDuplicatesMerged || 0) > 0
-            ? refreshSchedules()
-            : Promise.resolve(),
+          importType === "schedule" ? refreshSchedules() : null,
+          importType === "schedule" ? refreshTerms?.() : null,
+          importType === "directory" || stats.peopleAdded || stats.peopleModified
+            ? loadPeople({ force: true, throwOnError: true }) : null,
         ]);
+      } catch (refreshError) {
+        console.error("Import refresh failed:", refreshError);
+        showNotification?.("warning", "Import saved", "Reload the dashboard to see the updated records.");
       }
     } catch (e) {
       console.error("Commit error:", e);
       trackFailure("schedule_import", e);
-      showNotification?.(
-        "error",
-        "Import Failed",
-        e.message || "Failed to apply changes",
-      );
+      const message = getUserFacingErrorMessage(e, "Could not apply the import. Check Import History before retrying.");
+      if (e?.needsNewPreview) {
+        setShowPreviewModal(false);
+        setPreviewTransaction(null);
+        setPreviewError(message);
+        setStep(csvData.length ? 2 : 1);
+      }
+      showNotification?.("error", "Import stopped", message);
     } finally {
       setIsCommitting(false);
     }
@@ -469,6 +471,7 @@ const ImportWizard = ({ embedded = false }) => {
 
   const resetWizard = () => {
     setStep(1);
+    setPreviewError("");
     setFileName("");
     setCsvData([]);
     setImportType(null);
@@ -506,12 +509,13 @@ const ImportWizard = ({ embedded = false }) => {
     <div className="space-y-6">
       <PageHeader
         title={embedded ? <span className="text-xl">Import Wizard</span> : "Import Wizard"}
-        subtitle="Upload a CLSS CSV and apply changes with a simple, safe workflow."
+        subtitle="Upload a CLSS schedule or directory CSV and review the changes."
         className="mb-0"
         actions={
           <button
             type="button"
             data-tutorial="import-history"
+            disabled={isProcessing || isCommitting}
             onClick={() => {
               setHistoryTransactionId("");
               setShowHistory(true);
@@ -524,27 +528,27 @@ const ImportWizard = ({ embedded = false }) => {
         }
       />
 
-      <div data-tutorial="import-stepper" className="flex items-center mb-6 text-sm">
+      <div data-tutorial="import-stepper" className="flex flex-wrap items-center gap-y-2 mb-6 text-sm">
         <div
-          className={`flex items-center ${step >= 1 ? "text-baylor-green" : "text-gray-400"}`}
+          className={`flex items-center ${step >= 1 ? "text-baylor-green" : "text-gray-600"}`}
         >
           <span className="font-semibold">1. Upload</span>
         </div>
         <ChevronRight className="w-4 h-4 mx-2 text-gray-400" />
         <div
-          className={`flex items-center ${step >= 2 ? "text-baylor-green" : "text-gray-400"}`}
+          className={`flex items-center ${step >= 2 ? "text-baylor-green" : "text-gray-600"}`}
         >
           <span className="font-semibold">2. Validate</span>
         </div>
         <ChevronRight className="w-4 h-4 mx-2 text-gray-400" />
         <div
-          className={`flex items-center ${step >= 3 ? "text-baylor-green" : "text-gray-400"}`}
+          className={`flex items-center ${step >= 3 ? "text-baylor-green" : "text-gray-600"}`}
         >
           <span className="font-semibold">3. Preview</span>
         </div>
         <ChevronRight className="w-4 h-4 mx-2 text-gray-400" />
         <div
-          className={`flex items-center ${step >= 4 ? "text-baylor-green" : "text-gray-400"}`}
+          className={`flex items-center ${step >= 4 ? "text-baylor-green" : "text-gray-600"}`}
         >
           <span className="font-semibold">4. Results</span>
         </div>
@@ -559,7 +563,7 @@ const ImportWizard = ({ embedded = false }) => {
             <Upload className="w-8 h-8 text-baylor-green mx-auto" />
           </div>
           <div>
-            <label className="cursor-pointer">
+            <label className="cursor-pointer focus-within:ring-2 focus-within:ring-baylor-green">
               <span className="text-xl font-semibold text-gray-700 hover:text-baylor-green">
                 Select CSV File
               </span>
@@ -567,11 +571,12 @@ const ImportWizard = ({ embedded = false }) => {
                 type="file"
                 accept=".csv"
                 onChange={handleFileChange}
-                className="hidden"
+                disabled={isProcessing}
+                className="sr-only"
               />
             </label>
             <p className="text-gray-500 mt-3">
-              Supported: CLSS export CSV (.csv)
+              CLSS schedule or directory (.csv)
             </p>
           </div>
           {fileName && (
@@ -586,11 +591,9 @@ const ImportWizard = ({ embedded = false }) => {
       {step === 2 && (
         <div className="space-y-6">
           <div className="bg-white border border-gray-200 rounded-xl p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-sm text-gray-600">
-                  Detected Import Type
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm text-gray-600 break-all">{fileName}</div>
                 <div className="text-lg font-semibold text-gray-900 capitalize">
                   {isCLSS ? "CLSS Schedule Import" : "Directory Import"}
                 </div>
@@ -598,12 +601,14 @@ const ImportWizard = ({ embedded = false }) => {
               <div className="text-sm text-gray-600 flex items-center space-x-2">
                 <Calendar className="w-4 h-4" />
                 <span>
-                  {detectedTerm || selectedSemester || "Semester not detected"}
+                  {previewTransaction?.semester || detectedTerm || selectedSemester || "Semester not detected"}
                 </span>
               </div>
             </div>
             <div className="mt-4 p-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-700">
-              {isCLSS ? (
+              {previewTransaction ? (
+                <p>Preview saved. Resume to review your selections.</p>
+              ) : isCLSS ? (
                 <div className="space-y-3">
                   {clssMissingRequired.length === 0 ? (
                     <div className="flex items-start gap-2 text-green-800">
@@ -675,7 +680,7 @@ const ImportWizard = ({ embedded = false }) => {
                 <div className="flex items-center space-x-2">
                   <Users className="w-4 h-4" />
                   <span>
-                    Directory fields: First Name, Last Name, E-mail Address
+                    Include first name, last name and email, or a Baylor, CLSS or Ignite ID.
                   </span>
                 </div>
               )}
@@ -758,8 +763,10 @@ const ImportWizard = ({ embedded = false }) => {
             </div>
           )}
 
-          <div className="flex items-center justify-between">
+          {previewError && <p role="alert" className="text-sm text-red-700">{previewError}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <button
+              disabled={isProcessing}
               onClick={resetWizard}
               className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
             >
@@ -767,10 +774,10 @@ const ImportWizard = ({ embedded = false }) => {
             </button>
             <button
               onClick={startPreview}
-              disabled={!validateDetected() || isProcessing}
+              disabled={(!previewTransaction && !validateDetected()) || isProcessing}
               className="px-6 py-3 bg-baylor-green text-white rounded-lg hover:bg-baylor-green/90 disabled:opacity-50"
             >
-              {isProcessing ? "Generating Preview…" : "Generate Preview"}
+              {isProcessing ? "Generating Preview…" : previewTransaction ? "Resume Preview" : "Generate Preview"}
             </button>
           </div>
         </div>
@@ -788,6 +795,12 @@ const ImportWizard = ({ embedded = false }) => {
           </div>
           {addedSummary && (
             <div className="mt-1 text-sm text-gray-600">{addedSummary}</div>
+          )}
+          {resultsSummary.integrityFinalizeReport?.scheduleDuplicatesWouldMerge > 0 && (
+            <p className="mt-3 text-sm text-amber-800">
+              Review {pluralize(resultsSummary.integrityFinalizeReport.scheduleDuplicatesWouldMerge, "possible duplicate")}
+              {" "}in <Link to="/admin/data-hygiene">Data Health Check</Link>. No sections were merged.
+            </p>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
@@ -841,7 +854,7 @@ const ImportWizard = ({ embedded = false }) => {
               {importType === "schedule" && (
                 <div>
                   <div className="font-medium text-gray-900">
-                    Post-import integrity finalization
+                    Schedule checks
                   </div>
                   <div className="mt-1 space-y-1">
                     <div>
@@ -854,7 +867,7 @@ const ImportWizard = ({ embedded = false }) => {
                       Cross-list links updated: {resultsSummary?.integrityFinalizeReport?.crossListAutoLink?.schedulesUpdated || 0}
                     </div>
                     <div>
-                      High-confidence duplicates merged: {resultsSummary?.integrityFinalizeReport?.scheduleDuplicatesMerged || 0}
+                      Possible duplicates for review: {resultsSummary?.integrityFinalizeReport?.scheduleDuplicatesWouldMerge || 0}
                     </div>
                     <div>
                       Excluded rows: {resultsSummary?.exclusionSummary?.excludedRowCount || 0}
@@ -882,12 +895,14 @@ const ImportWizard = ({ embedded = false }) => {
         </div>
       )}
 
-      {showPreviewModal && previewTransaction && (
+      {previewTransaction && (
         <ImportPreviewModal
+          key={previewTransaction.id}
+          isOpen={showPreviewModal}
           transaction={previewTransaction}
-          onClose={() => setShowPreviewModal(false)}
+          onClose={closePreview}
           onCommit={handleCommit}
-          onCancel={() => setShowPreviewModal(false)}
+          onCancel={closePreview}
           isCommitting={isCommitting}
         />
       )}
@@ -897,6 +912,23 @@ const ImportWizard = ({ embedded = false }) => {
           onClose={() => setShowHistory(false)}
           showNotification={showNotification}
           onDataRefresh={handleDataRefresh}
+          onDeletePreview={(id) => {
+            if (previewTransaction?.id !== id) return;
+            setPreviewTransaction(null);
+            setStep(csvData.length ? 2 : 1);
+          }}
+          onResumePreview={(entry) => {
+            if (entry.id !== previewTransaction?.id) {
+              resetWizard();
+              setPreviewTransaction(entry);
+              setFileName(entry.importMetadata?.fileName || "Saved preview");
+              setImportType(entry.type);
+              setDetectedTerm(entry.semester);
+            }
+            setShowHistory(false);
+            setStep(3);
+            setShowPreviewModal(true);
+          }}
           initialSelectedTransactionId={historyTransactionId}
         />
       )}

@@ -13,6 +13,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StudentSchedules from "../StudentSchedules";
 import { printSheets } from "../../../utils/printSheets";
 
+let uid;
+vi.mock("../../../contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { uid } }),
+}));
 const studentData = [
   {
     id: "s1",
@@ -76,6 +80,7 @@ const choose = (trigger, option) => {
 
 describe("one-page schedule sign", () => {
   beforeEach(() => {
+    uid = "first-user";
     window.localStorage.clear();
     window.localStorage.setItem("studentScheduleTimelineInviteSeen", "1");
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -115,7 +120,7 @@ describe("one-page schedule sign", () => {
       "@page { size: 11in 17in; margin: 0; }",
     );
     expect(
-      JSON.parse(window.localStorage.getItem("studentScheduleSignSettings")),
+      JSON.parse(window.localStorage.getItem("studentScheduleSignSettings:first-user")),
     ).toMatchObject({ layout: "student", paper: "tabloid", orientation: "portrait" });
   });
 
@@ -181,6 +186,26 @@ describe("one-page schedule sign", () => {
     choose(within(dialog).getByRole("button", { name: "All buildings" }), "Goebel");
     expect(within(dialog).getByLabelText("Title")).toHaveValue("Front Desk");
     expect(within(dialog).getByLabelText("Subtitle")).toHaveValue("Fall 2026");
+  });
+
+  it("keeps the saved note with its author, including across browser account changes", () => {
+    const dialog = openDialog();
+    fireEvent.change(within(dialog).getByLabelText("Note at the bottom"), { target: { value: "My office" } });
+    cleanup();
+    uid = "second-user";
+    expect(within(openDialog()).getByLabelText("Note at the bottom")).toHaveValue("");
+    cleanup();
+    uid = "first-user";
+    expect(within(openDialog()).getByLabelText("Note at the bottom")).toHaveValue("My office");
+  });
+
+  it("flags inactive shifts in the preview and printed output even with a custom subtitle", () => {
+    render(<StudentSchedules embedded />);
+    fireEvent.click(screen.getByRole("button", { name: /Filters & Search/ }));
+    fireEvent.click(screen.getByLabelText("Include assignments outside semester"));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    fireEvent.change(screen.getByLabelText("Subtitle"), { target: { value: "Desk" } });
+    expect(sheet()).toHaveTextContent("Desk · Includes assignments outside the semester");
   });
 
   it("reports how large names will print", () => {

@@ -57,7 +57,7 @@ const buildRawSeries = ({
 
   readingsDocs.forEach((docData) => {
     const deviceId = docData.deviceId;
-    const spaceKey = deviceSpaceMap.get(deviceId);
+    const spaceKey = normalizeSingleSpaceKey(docData.spaceKey || deviceSpaceMap.get(deviceId) || "");
     if (!spaceKey) return;
     const samples = docData.samples || {};
     if (!spacePointMaps.has(spaceKey)) {

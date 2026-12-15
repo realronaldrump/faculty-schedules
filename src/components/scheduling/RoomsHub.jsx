@@ -41,7 +41,6 @@ const RoomsHub = ({ initialTab }) => {
     <div className="space-y-6">
       <PageHeader
         title="Rooms"
-        subtitle="Browse room schedules and availability."
         className="mb-0"
       />
 

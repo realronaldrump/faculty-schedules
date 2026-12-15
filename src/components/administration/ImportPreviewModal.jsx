@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import {
-  X,
   Users,
   Calendar,
   MapPin,
@@ -11,6 +10,7 @@ import {
   Database,
   Loader2,
 } from 'lucide-react';
+import Modal from '../shared/Modal';
 import { usePeople } from '../../contexts/PeopleContext';
 import { buildGroupedChanges } from '../../utils/import/transaction-model';
 import { getBlockingPreprocessErrors } from '../../utils/importValidationUtils';
@@ -143,6 +143,7 @@ const isValidMatchResolution = (issue, resolution) => {
 };
 
 const ImportPreviewModal = ({
+  isOpen = true,
   transaction,
   onClose,
   onCommit,
@@ -293,7 +294,7 @@ const ImportPreviewModal = ({
   // Initialize with all changes selected, excluding pending people until resolved.
   // Depends only on transaction?.id — allChanges/pendingPersonChangeIds return new
   // array references each render and would reset user selections on every keystroke.
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const initial = new Set(allChanges.map(c => c.id));
     pendingPersonChangeIds.forEach((id) => initial.delete(id));
     setSelectedFieldsByChange({});
@@ -641,24 +642,17 @@ const ImportPreviewModal = ({
   if (!transaction) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <div className="bg-white rounded-xl shadow-2xl max-w-6xl w-full max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200">
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900">Import Preview</h2>
-            <p className="text-gray-600 mt-1">
-              Review changes before applying to {transaction.semester}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>
-
+    <Modal
+      isOpen={isOpen}
+      title="Import Preview"
+      subtitle={transaction.semester ? `Review changes for ${transaction.semester}.` : "Review these changes before applying them."}
+      size="full"
+      onClose={onClose}
+      closeOnOverlayClick={false}
+      closeOnEsc={!isCommitting}
+      showClose={!isCommitting}
+      bodyClassName="flex flex-col"
+    >
         <div className="flex-1 min-h-0 overflow-y-auto">
           {/* Stats Summary */}
           <div className="p-6 bg-gray-50 border-b border-gray-200">
@@ -956,6 +950,7 @@ const ImportPreviewModal = ({
                         </div>
                         <input
                           type="text"
+                          aria-label="Search people"
                           value={searchTerm}
                           onChange={(e) => setMatchSearchTerms(prev => ({ ...prev, [issue.id]: e.target.value }))}
                           placeholder="Search by name, email, or Baylor ID…"
@@ -1017,6 +1012,7 @@ const ImportPreviewModal = ({
                           {resolution?.action === 'exclude' && (
                             <input
                               type="text"
+                              aria-label="Reason for excluding rows"
                               value={resolution.reason || ''}
                               onChange={(event) => applyResolution(issue, {
                                 ...resolution,
@@ -1092,6 +1088,7 @@ const ImportPreviewModal = ({
                                     <div className="flex items-center space-x-3">
                                       <input
                                         type="checkbox"
+                                        aria-label={`Include ${formatChangeTitle(change)}`}
                                         checked={selectedChanges.has(change.id)}
                                         onChange={() => toggleChange(change.id)}
                                         className="form-checkbox h-4 w-4 text-baylor-green"
@@ -1104,6 +1101,8 @@ const ImportPreviewModal = ({
                                       </span>
                                     </div>
                                     <button
+                                      aria-label={`Details for ${formatChangeTitle(change)}`}
+                                      aria-expanded={Boolean(showDetails[change.id])}
                                       onClick={() => toggleDetails(change.id)}
                                       className="p-1 hover:bg-gray-100 rounded transition-colors"
                                     >
@@ -1148,8 +1147,8 @@ const ImportPreviewModal = ({
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-gray-200 bg-gray-50">
-          <div className="flex items-center justify-between">
+        <div className="p-3 sm:p-6 border-t border-gray-200 bg-gray-50">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             {hasBlockingPreprocessErrors ? (
               <div className="flex items-center space-x-2 text-sm text-red-600">
                 <AlertTriangle className="w-4 h-4" />
@@ -1168,12 +1167,12 @@ const ImportPreviewModal = ({
               <div className="flex items-center space-x-2 text-sm text-gray-600">
                 <AlertTriangle className="w-4 h-4" />
                 <span>
-                  Selected changes are saved, then related records are checked and tidied automatically.
+                  Apply selected changes and update related links. Review duplicates separately.
                   {excludedScheduleRows > 0 ? ` ${excludedScheduleRows} row${excludedScheduleRows === 1 ? '' : 's'} will be excluded.` : ''}
                 </span>
               </div>
             )}
-            <div className="flex items-center space-x-3">
+            <div className="flex items-center gap-2">
               <button
                 onClick={onCancel}
                 className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors"
@@ -1209,8 +1208,7 @@ const ImportPreviewModal = ({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };
 

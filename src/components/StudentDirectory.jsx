@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   GraduationCap,
@@ -225,13 +225,8 @@ const StudentDirectory = () => {
   const { handleStudentUpdate, handleStudentDelete } = usePeopleOperations();
   const { showNotification } = useUI();
   const { buildingConfigVersion } = useAppConfig();
-  const {
-    isTutorialMode,
-    tutorialStudentId,
-    setTutorialStudentId,
-    setIsTutorialSaving,
-    registerCleanupCallback,
-  } = useTutorial();
+  const { isTutorialMode } = useTutorial();
+  const [practiceComplete, setPracticeComplete] = useState(false);
   // State management
   const [filterText, setFilterText] = useState("");
   const [sortConfig, setSortConfig] = useState({
@@ -247,7 +242,14 @@ const StudentDirectory = () => {
   }, [selectedStudentForCard]);
 
   // Modal states
-  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  // Bind the wizard to the mode it was opened in. Ending practice must
+  // never turn the pre-filled practice draft into a real submission.
+  const [wizardMode, setWizardMode] = useState(null);
+  const currentMode = isTutorialMode ? "practice" : "create";
+  useEffect(() => {
+    setWizardMode(null);
+    setPracticeComplete(false);
+  }, [currentMode]);
   const [editingStudent, setEditingStudent] = useState(null);
   const [studentToDelete, setStudentToDelete] = useState(null);
 
@@ -502,60 +504,45 @@ const StudentDirectory = () => {
   };
 
   const goToAnalyticsPage = () => {
-    navigate("/analytics/student-worker-analytics");
+    navigate("/scheduling/student-workers?tab=payroll");
   };
 
   // Save handlers
   const handleCreateStudent = async (studentFormData) => {
-    if (isTutorialMode) setIsTutorialSaving(true);
-    try {
-      const payload = prepareStudentPayload(studentFormData, {
-        supervisorIndex,
-        peopleIndex,
-      });
-
-      // Add semester schedule if applicable
-      const scheduleEntry = {
-        semester: semesterLabel,
-        semesterCode: semesterInfo.semesterCode || "",
-        jobs: payload.jobs,
-        weeklySchedule: payload.weeklySchedule,
-        primaryBuildings: payload.primaryBuildings,
-        primaryBuilding: payload.primaryBuilding,
-        updatedAt: new Date().toISOString(),
-      };
-
-      const nextSchedules = semesterInfo.semesterKey
-        ? { [semesterInfo.semesterKey]: scheduleEntry }
-        : {};
-
-      const saved = await handleStudentUpdate({
-        ...payload,
-        isActive: payload.isActive !== undefined ? payload.isActive : true,
-        semesterSchedules: nextSchedules,
-      });
-      if (!saved?.id) throw new Error("The student worker save could not be confirmed. Please try again.");
-
-      // Tutorial ownership is the created document id, even if the learner
-      // changes the pre-filled name while practicing.
-      if (isTutorialMode) {
-        setTutorialStudentId(saved.id);
-
-        // Register cleanup callback to delete the tutorial student
-        registerCleanupCallback(async (studentId) => {
-          if (!studentId) return;
-          await handleStudentDelete(studentId);
-        });
-      }
-
-      setIsWizardOpen(false);
-      return saved;
-    } catch (error) {
-      console.error("Error creating student:", error);
-      throw error;
-    } finally {
-      if (isTutorialMode) setIsTutorialSaving(false);
+    if (wizardMode !== "create") {
+      setWizardMode(null);
+      setPracticeComplete(true);
+      return;
     }
+    const payload = prepareStudentPayload(studentFormData, {
+      supervisorIndex,
+      peopleIndex,
+    });
+
+    // Add semester schedule if applicable
+    const scheduleEntry = {
+      semester: semesterLabel,
+      semesterCode: semesterInfo.semesterCode || "",
+      jobs: payload.jobs,
+      weeklySchedule: payload.weeklySchedule,
+      primaryBuildings: payload.primaryBuildings,
+      primaryBuilding: payload.primaryBuilding,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextSchedules = semesterInfo.semesterKey
+      ? { [semesterInfo.semesterKey]: scheduleEntry }
+      : {};
+
+    const saved = await handleStudentUpdate({
+      ...payload,
+      isActive: payload.isActive !== undefined ? payload.isActive : true,
+      semesterSchedules: nextSchedules,
+    });
+    if (!saved?.id) throw new Error("The student worker save could not be confirmed. Please try again.");
+
+    setWizardMode(null);
+    return saved;
   };
 
   const handleEditStudent = async (updatedStudent) => {
@@ -658,7 +645,7 @@ const StudentDirectory = () => {
           student.endDate || "",
           "",
           "0.00",
-          "0.00",
+          "",
           "",
           status,
         ]);
@@ -680,11 +667,9 @@ const StudentDirectory = () => {
           (assignment.buildings || []).join("; "),
           assignment.startDate || student.startDate || "",
           assignment.endDate || student.endDate || "",
-          assignment.hourlyRateNumber
-            ? assignment.hourlyRateNumber.toFixed(2)
-            : "",
+          assignment.hourlyRateNumber?.toFixed(2) ?? "",
           assignment.weeklyHours ? assignment.weeklyHours.toFixed(2) : "0.00",
-          assignment.weeklyPay ? assignment.weeklyPay.toFixed(2) : "0.00",
+          assignment.weeklyPay?.toFixed(2) ?? "",
           formatWeeklySchedule(assignment.schedule),
           status,
         ]);
@@ -964,7 +949,10 @@ const StudentDirectory = () => {
               Export CSV
             </button>
             <button
-              onClick={() => setIsWizardOpen(true)}
+              onClick={() => {
+                setPracticeComplete(false);
+                setWizardMode(currentMode);
+              }}
               className="btn-primary"
               data-tutorial="add-student-btn"
             >
@@ -1040,11 +1028,10 @@ const StudentDirectory = () => {
                   </div>
                   <div>
                     <p className="text-sm font-semibold text-baylor-green">
-                      Payroll insights moved!
+                      Student payroll
                     </p>
                     <p className="text-sm text-gray-700">
-                      View wages, hours, and analytics for student workers on
-                      the Student Worker Analytics page.
+                      Review scheduled hours and estimated wages.
                     </p>
                   </div>
                 </div>
@@ -1053,7 +1040,7 @@ const StudentDirectory = () => {
                   onClick={goToAnalyticsPage}
                   className="inline-flex items-center gap-2 self-start rounded-lg bg-baylor-green px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-baylor-green/90"
                 >
-                  Open analytics
+                  View payroll
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -1129,18 +1116,18 @@ const StudentDirectory = () => {
         }}
       />
 
-      {isTutorialMode && tutorialStudentId && <span hidden data-tutorial="tutorial-student-saved" />}
+      {isTutorialMode && practiceComplete && <span hidden data-tutorial="tutorial-student-saved" />}
 
       {/* Student Add Wizard Modal */}
-      {isWizardOpen && (
+      {wizardMode === currentMode && (
         <StudentAddWizard
           onSave={handleCreateStudent}
-          onCancel={() => setIsWizardOpen(false)}
+          onCancel={() => setWizardMode(null)}
           availableBuildings={availableBuildings}
           supervisorOptions={supervisorOptions}
           existingJobTitles={availableJobTitles}
           semesterLabel={semesterLabel}
-          isTutorialMode={isTutorialMode}
+          isTutorialMode={wizardMode === "practice"}
         />
       )}
 

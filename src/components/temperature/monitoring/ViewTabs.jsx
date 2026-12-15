@@ -26,7 +26,7 @@ const ViewTabs = ({
 }) => (
   <div className="p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
     <div
-      className="flex items-center gap-1 bg-gray-100 p-1 rounded-lg"
+      className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1 bg-gray-100 p-1 rounded-lg"
       data-tutorial="data-view-tabs"
     >
       {dataViewTabs.map((tab) => {
@@ -34,7 +34,7 @@ const ViewTabs = ({
         const isActive = viewMode === tab.id;
         return (
           <button
-            key={tab.id}
+            key={tab.id} aria-pressed={isActive}
             data-tutorial={`view-tab-${tab.id}`}
             onClick={() => onViewModeChange(tab.id)}
             className={`px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-all ${isActive
@@ -49,13 +49,13 @@ const ViewTabs = ({
       })}
     </div>
 
-    <div className="flex items-center gap-2" data-tutorial="action-tabs">
+    <div className="flex flex-wrap items-center gap-2" data-tutorial="action-tabs">
       {actionTabs.map((tab) => {
         const Icon = TAB_ICONS[tab.id];
         const isActive = viewMode === tab.id;
         return (
           <button
-            key={tab.id}
+            key={tab.id} aria-pressed={isActive}
             data-tutorial={`action-tab-${tab.id}`}
             onClick={() => onViewModeChange(tab.id)}
             className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition border ${isActive
@@ -64,7 +64,7 @@ const ViewTabs = ({
               }`}
           >
             <Icon className="w-4 h-4" />
-            <span className="hidden sm:inline">{tab.label}</span>
+            <span>{tab.label}</span>
           </button>
         );
       })}

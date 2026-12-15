@@ -362,7 +362,7 @@ const BuildingManagement = () => {
                 </span>
               ))}
               {formData.aliases.length === 0 && (
-                <span className="text-sm text-gray-400 italic">No aliases defined</span>
+                <span className="text-sm text-gray-600 italic">No aliases defined</span>
               )}
             </div>
           </div>
@@ -423,18 +423,18 @@ const BuildingManagement = () => {
                   </div>
                   <div className="flex items-center gap-2">
                     {building.aliases?.length > 0 && (
-                      <span className="text-xs text-gray-400">
+                      <span className="text-xs text-gray-600">
                         {building.aliases.length} alias{building.aliases.length !== 1 ? 'es' : ''}
                       </span>
                     )}
                     <button
-                      onClick={(e) => { e.stopPropagation(); handleEdit(building); }}
+                      aria-label={`Edit ${building.displayName}`} onClick={(e) => { e.stopPropagation(); handleEdit(building); }}
                       className="p-1.5 text-gray-400 hover:text-baylor-green rounded"
                     >
                       <Edit2 size={16} />
                     </button>
                     <button
-                      onClick={(e) => { e.stopPropagation(); setDeleteConfirm(building); }}
+                      aria-label={`Deactivate ${building.displayName}`} onClick={(e) => { e.stopPropagation(); setDeleteConfirm(building); }}
                       className="p-1.5 text-gray-400 hover:text-red-600 rounded"
                     >
                       <Trash2 size={16} />

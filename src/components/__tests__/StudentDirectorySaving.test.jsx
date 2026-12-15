@@ -140,7 +140,28 @@ describe("student directory save and tutorial flow", () => {
     expect(store.documents.size).toBe(1);
   });
 
-  it("walks all 17 tutorial steps, waits for persistence, and cleans up only its own created record", async () => {
+  it("keeps real wizard entries for a retry when creation fails", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Add Student" }));
+    fireEvent.change(screen.getByPlaceholderText("e.g., John Doe"), { target: { value: "New Student" } });
+    fireEvent.change(screen.getByPlaceholderText("student@baylor.edu"), { target: { value: "student@example.edu" } });
+    fireEvent.click(screen.getByLabelText("No Phone"));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Job Assignment" }));
+    enterJob();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    store.failWrite = new Error("The connection was lost. Please try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Save Student" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The connection was lost");
+    expect(screen.getByText("Front Desk Assistant")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save Student" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(store.documents.get("created-2").jobs[0].jobTitle).toBe("Front Desk Assistant");
+    expect(store.documents.size).toBe(2);
+  });
+
+  it("walks every tutorial step without writing or deleting a student", async () => {
     store.documents.set("other-tutorial", seedStudent("other-tutorial", "[TUTORIAL] Another Session"));
     store.rows.push(seedStudent("other-tutorial", "[TUTORIAL] Another Session"));
     // jsdom has no layout; the overlay treats 0×0 targets as hidden.
@@ -183,70 +204,27 @@ describe("student directory save and tutorial flow", () => {
     fireEvent.click(document.querySelector('[data-tutorial="wizard-next-btn"]'));
     await next(); // 14: review opened
     await next(); // 15: review
-    let finishWrite;
-    store.writeGate = new Promise((resolve) => { finishWrite = resolve; });
     fireEvent.click(screen.getByRole("button", { name: "Save Student" }));
-    expect(tutorial.actionCompleted).toBe(false);
-    expect(screen.getByRole("button", { name: "Close tutorial" })).toBeDisabled();
-    await act(async () => tutorial.endTutorial(false));
-    expect(tutorial.activeTutorial).not.toBeNull();
-    await act(async () => finishWrite());
-    await next(); // 16: database acknowledged creation
+    await next(); // 16: practice completed locally
     expect(tutorial.currentStepIndex).toBe(16);
-    expect(tutorial.tutorialStudentId).toBe("created-1");
-    expect(store.documents.get("created-1").semesterSchedules["202640"].jobs[0]).toMatchObject({ jobTitle: "Tutorial Example Job", hourlyRate: "12.50", weeklySchedule: [{ day: "M", start: "08:00", end: "09:00" }] });
+    expect(store.writes).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     await waitFor(() => expect(tutorial.activeTutorial).toBeNull());
-    expect(store.deleted).toEqual(["created-1"]);
+    expect(store.deleted).toEqual([]);
     expect(store.documents.has("other-tutorial")).toBe(true);
     expect(store.documents.has("created-1")).toBe(false);
   }, 15000);
 
-  it("keeps creation failures on the review step without completing the tutorial save action", async () => {
+  it("discards an open practice draft on exit and starts a clean real wizard", async () => {
     mount();
-    act(() => tutorial.startTutorial("add-student-worker", 15));
+    act(() => tutorial.startTutorial("add-student-worker", 2));
     fireEvent.click(screen.getByRole("button", { name: "Add Student" }));
-    fireEvent.change(screen.getByPlaceholderText("e.g., John Doe"), { target: { value: "Renamed Tutorial Student" } });
-    fireEvent.click(document.querySelector('[data-tutorial="wizard-next-btn"]'));
-    fireEvent.click(document.querySelector('[data-tutorial="wizard-next-btn"]'));
-    fireEvent.click(screen.getByRole("button", { name: "Add Job Assignment" }));
-    enterJob();
-    fireEvent.click(document.querySelector('[data-tutorial="wizard-next-btn"]'));
-    store.failWrite = new Error("The connection was lost. Please try again.");
-    fireEvent.click(screen.getByRole("button", { name: "Save Student" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The connection was lost");
-    expect(tutorial.currentStepIndex).toBe(15);
-    expect(tutorial.actionCompleted).toBe(false);
-    expect(store.documents.size).toBe(1);
-    expect(screen.getByText("Front Desk Assistant")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save Student" }));
-    await waitFor(() => expect(tutorial.actionCompleted).toBe(true));
-    expect(store.documents.get("created-2").jobs[0].jobTitle).toBe("Front Desk Assistant");
-    expect(tutorial.tutorialStudentId).toBe("created-2");
+    expect(screen.getByDisplayValue("[TUTORIAL] Test Student")).toBeInTheDocument();
     await act(async () => tutorial.endTutorial(false));
-    expect(store.deleted).toEqual(["created-2"]);
-  });
-
-  it("keeps a failed cleanup available for retry and prevents overlapping Finish submissions", async () => {
-    mount();
-    let finishCleanup;
-    const cleanupStudent = vi.fn()
-      .mockRejectedValueOnce(new Error("Deletion temporarily unavailable"))
-      .mockImplementationOnce(() => new Promise((resolve) => { finishCleanup = resolve; }));
-    act(() => {
-      tutorial.startTutorial("add-student-worker", 16);
-      tutorial.setTutorialStudentId("owned-test-student");
-      tutorial.registerCleanupCallback(cleanupStudent);
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("could not be removed");
-    expect(tutorial.activeTutorial).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
-    expect(screen.getByRole("button", { name: "Finish" })).toBeDisabled();
-    await act(async () => tutorial.endTutorial(true));
-    expect(cleanupStudent).toHaveBeenCalledTimes(2);
-    await act(async () => finishCleanup());
-    expect(tutorial.activeTutorial).toBeNull();
-    expect(cleanupStudent).toHaveBeenLastCalledWith("owned-test-student");
+    expect(screen.queryByDisplayValue("[TUTORIAL] Test Student")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add Student" }));
+    expect(screen.getByPlaceholderText("e.g., John Doe")).toHaveValue("");
+    expect(store.writes).not.toHaveBeenCalled();
+    expect(store.deleted).toEqual([]);
   });
 });

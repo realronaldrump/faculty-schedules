@@ -25,6 +25,16 @@ export function VerificationActions() {
       setChecking(false);
     }
   }
+  if (mail?.syncFailed) {
+    return (
+      <div className="space-y-3">
+        <p role="alert">Email verified. Couldn’t update the dashboard.</p>
+        <button type="button" className="btn-primary" disabled={checking} onClick={check}>
+          {checking ? "Checking…" : "Try again"}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       {mail?.sentAt && (
@@ -83,12 +93,12 @@ export default function AccountStatusScreen() {
   const { user, stage, signOut, retryProfile, mail } = useAuth();
   const [title, description] = explanations[stage] || explanations.error;
   return (
-    <AccessLayout title={title} description={description}>
+    <AccessLayout title={stage === "verify" && mail?.syncFailed ? "Dashboard access" : title} description={description}>
       <p className="text-gray-700 break-words">
         {stage === "verify" && mail?.sentAt && "Open the link sent to "}
         <strong>{user.email}</strong>
       </p>
-      {stage === "verify" && (
+      {stage === "verify" && !mail?.syncFailed && (
         <ol className="my-5 rounded-xl bg-gray-50 p-4 space-y-3">
           {["Account created", "Email verification", "Department approval"].map((name, index) => (
             <li

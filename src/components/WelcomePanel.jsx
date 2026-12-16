@@ -6,7 +6,7 @@ import { useUI } from "../contexts/UIContext";
 import { VerificationActions } from "./AccountStatusScreen";
 
 export default function WelcomePanel() {
-  const { user, userProfile, delegated, verified, finishWelcome } = useAuth();
+  const { user, userProfile, delegated, verified, finishWelcome, mail } = useAuth();
   const { startTutorial } = useTutorial();
   const { showNotification } = useUI();
   const key = "verification-later:" + user.uid;
@@ -48,10 +48,12 @@ export default function WelcomePanel() {
     <section className="rounded-xl bg-white border border-gray-200 p-4 sm:p-5 flex flex-wrap gap-3 items-start">
       <MailCheck className="mt-1 text-baylor-green" size={20} />
       <div className="min-w-0 flex-1 space-y-3">
-        <p className="text-gray-700 break-words">
-          Verify <strong>{user.email}</strong>
-          {delegated ? " to approve access requests." : "."}
-        </p>
+        {!mail?.syncFailed && (
+          <p className="text-gray-700 break-words">
+            Verify <strong>{user.email}</strong>
+            {delegated ? " to approve access requests." : "."}
+          </p>
+        )}
         <VerificationActions />
       </div>
       <button

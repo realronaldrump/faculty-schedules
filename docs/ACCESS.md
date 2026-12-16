@@ -8,6 +8,12 @@
 - A badge shows pending requests. Check the verified email before approving. Use the confirmation draft if the new user needs an email. Only verification and password resets send automatically. No outbound email service or domain is required.
 - The owner handles outside addresses, previous logins, declines, suspensions and approver assignments. Removing approval rights or disabling a user cancels that person's open invitations. Re-enabling restores regular access only.
 
+## Email links
+
+Firebase sends verification and password reset messages. Set the email action URL in Firebase Authentication to `https://faculty-schedules.vercel.app/account/action` only after the route is deployed and verified. Previously issued links can still use Firebase’s hosted page. The dashboard verifies each one-time code with Firebase, ignores emailed redirects and returns users to the dashboard. An email check alone never approves a pending account.
+
+Both server endpoints check that Firebase accepts the configured service account when they receive a GET. A 503 means the release is unhealthy even if the login screen loads. Compare the production-only Vercel setting with the current service account for this project without printing its value. After replacing a stale credential, redeploy and recheck both endpoints. Never send or commit the key.
+
 ## Enforcement
 
 `src/main.jsx` gates application providers. The client listens to its own account and receives a minimal live list from `accessRequests` and `accessInvites` when permitted. App data uses the existing Firestore connection.

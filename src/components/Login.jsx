@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, MailCheck } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { isAddress, normalizeEmail } from "../utils/access";
 import AccessLayout from "./AccessLayout";
+import DashboardPassword from "./DashboardPassword";
 
 const messages = {
   "auth/invalid-email": "Check your email address and try again.",
@@ -23,13 +24,15 @@ const titles = {
 
 export default function Login() {
   const { signIn, signUp, resetPassword } = useAuth();
-  const [mode, setMode] = useState(() =>
-    new URLSearchParams(window.location.search).get("access") === "request" ? "signup" : "signin",
-  );
+  const [mode, setMode] = useState(() => {
+    const action = new URLSearchParams(window.location.search).get("access");
+    if (action === "request") return "signup";
+    if (action === "reset") return "reset";
+    return "signin";
+  });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [visible, setVisible] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const signingIn = mode === "signin";
@@ -37,7 +40,6 @@ export default function Login() {
   const change = (next) => {
     setError("");
     setPassword("");
-    setVisible(false);
     setMode(next);
   };
   async function submit(event) {
@@ -112,50 +114,24 @@ export default function Login() {
             />
           </div>
           {(signingIn || signingUp) && (
-            <div>
-              <div className="flex items-baseline justify-between gap-2">
-                <label className="form-label" htmlFor="password">
-                  Dashboard password
-                </label>
-                {signingIn && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => change("reset")}
-                    className="text-baylor-green hover:underline font-semibold text-sm"
-                  >
-                    Forgot password?
-                  </button>
-                )}
-              </div>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={visible ? "text" : "password"}
-                  className="form-input pr-12"
-                  name="password"
-                  required
-                  autoComplete={signingIn ? "current-password" : "new-password"}
-                  minLength={signingUp ? 8 : undefined}
-                  aria-describedby={signingUp ? "password-help" : undefined}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+            <DashboardPassword
+              key={mode}
+              label="Dashboard password"
+              creating={signingUp}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            >
+              {signingIn && (
                 <button
                   type="button"
-                  className="btn-icon-secondary absolute right-1 top-1/2 -translate-y-1/2"
-                  aria-label={visible ? "Hide password" : "Show password"}
-                  onClick={() => setVisible(!visible)}
+                  disabled={busy}
+                  onClick={() => change("reset")}
+                  className="text-baylor-green hover:underline font-semibold text-sm"
                 >
-                  {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+                  Forgot password?
                 </button>
-              </div>
-              {signingUp && (
-                <p id="password-help" className="text-sm text-gray-600 mt-2">
-                  8 characters minimum
-                </p>
               )}
-            </div>
+            </DashboardPassword>
           )}
           {error && (
             <p role="alert" className="text-sm text-red-800 rounded-lg bg-red-50 p-3">

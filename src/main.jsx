@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
 import Login from "./components/Login.jsx";
+import EmailAction from "./components/EmailAction.jsx";
 import AccountStatusScreen from "./components/AccountStatusScreen.jsx";
 import "./index.css";
 import { AuthProvider, useAuth } from "./contexts/AuthContext.jsx";
@@ -102,14 +103,25 @@ const AuthenticatedApp = () => {
   );
 };
 
+// Email links must work while signed out, signed in or awaiting approval.
+// Keep the one-time code in memory only and never use an emailed redirect.
+const isEmailAction = /^\/account\/action\/?$/.test(window.location.pathname);
+const action = isEmailAction ? new URLSearchParams(window.location.search) : null;
+if (action) {
+  window.history.replaceState(null, "", "/account/action");
+  document.body.classList.add("app-loaded");
+}
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <BrowserRouter
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-    >
-      <AuthProvider>
-        <AuthenticatedApp />
-      </AuthProvider>
-    </BrowserRouter>
+    {action ? (
+      <EmailAction mode={action.get("mode")} code={action.get("oobCode")} />
+    ) : (
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AuthProvider>
+          <AuthenticatedApp />
+        </AuthProvider>
+      </BrowserRouter>
+    )}
   </React.StrictMode>,
 );

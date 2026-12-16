@@ -172,7 +172,12 @@ export async function runAccess({ db, auth, actor, input }) {
       for (const doc of matches.docs) {
         const account = doc.data();
         requireAccess(!account.ownerReview && !isBlocked(account), 409, unavailable);
-        requireAccess(!isActive(account), 409, "This person already has access.");
+        // Older tabs interpret every success as an invitation, even when no
+        // invitation was created. Only return the active state to newer tabs.
+        if (isActive(account)) {
+          if (input.returnExisting === true) return { state: "active" };
+          throw new AccessError(409, "Already has dashboard access.");
+        }
         requireAccess(account.status === "unverified", 409, "Check Access Requests for this address.");
       }
       const personId = input.personId ? id(input.personId) : null;

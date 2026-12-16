@@ -75,8 +75,12 @@ function GrantDialog({ people, isOwner, onClose, directoryError }) {
     const done = [];
     for (const person of selected) {
       try {
-        const result = await accessAction("invite", { email: person.email, personId: person.id });
-        done.push({ ...person, expiresAt: result.expiresAt });
+        const result = await accessAction("invite", {
+          email: person.email,
+          personId: person.id,
+          returnExisting: true,
+        });
+        done.push({ ...person, alreadyActive: result.state === "active", expiresAt: result.expiresAt });
       } catch (error) {
         done.push({ ...person, error: error.message });
       }
@@ -88,7 +92,7 @@ function GrantDialog({ people, isOwner, onClose, directoryError }) {
     <Modal
       isOpen
       onClose={busy ? () => {} : onClose}
-      title={results ? "Invitation details" : "Grant access"}
+      title={results ? "Access details" : "Grant access"}
       size="lg"
       showClose={!busy}
       closeOnOverlayClick={!busy}
@@ -112,11 +116,15 @@ function GrantDialog({ people, isOwner, onClose, directoryError }) {
     >
       {results ? (
         <div className="space-y-4">
-          <p className="text-gray-600">No emails sent yet.</p>
+          {results.some((person) => person.expiresAt) && (
+            <p className="text-gray-600">No emails sent yet.</p>
+          )}
           {results.map((person) => (
             <div key={person.email} className="border-t border-gray-200 pt-3 space-y-2">
               <p className="break-words font-semibold">{person.email}</p>
-              {person.error ? (
+              {person.alreadyActive ? (
+                <p className="text-baylor-green" role="status">Already has dashboard access.</p>
+              ) : person.error ? (
                 <p className="text-red-700" role="alert">
                   {person.error}
                 </p>
@@ -409,11 +417,11 @@ function Inbox() {
 }
 
 export default function AccessRequestsPage() {
-  const { user, canApprove, delegated } = useAuth();
+  const { user, canApprove, delegated, mail } = useAuth();
   if (!canApprove)
     return delegated ? (
       <div className="space-y-5">
-        <PageHeader title="Access Requests" subtitle="Verify your email to approve requests." />
+        <PageHeader title="Access Requests" subtitle={mail?.syncFailed ? null : "Verify your email to approve requests."} />
         <div className="bg-white p-5 border border-gray-200 rounded-xl space-y-3">
           <p className="font-semibold break-words">{user.email}</p>
           <VerificationActions />

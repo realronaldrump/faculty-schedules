@@ -1,4 +1,4 @@
-import { services } from "./firebase.js";
+import { localProject, services } from "./firebase.js";
 import { AccessError } from "./access.js";
 
 // Both endpoints require the dashboard's Firebase identity and intentionally
@@ -13,10 +13,16 @@ export function authenticated(operation, maxBytes = 2048) {
     };
     if (req.method === "GET") {
       try {
-        services();
+        const { auth } = services();
+        // Parsing a service account succeeds even after Google stops accepting its key.
+        // Exercise the same credential as authenticated requests without reading user data.
+        const { credential, projectId } = auth.app.options;
+        if (projectId !== localProject && !(await credential.getAccessToken())?.access_token)
+          throw new Error("Missing Firebase access token");
         res.statusCode = 204;
         return res.end();
-      } catch {
+      } catch (error) {
+        console.error("Firebase readiness failed", error.code || error.name);
         return send(503, { error: "Service unavailable." });
       }
     }

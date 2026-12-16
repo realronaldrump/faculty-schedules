@@ -20,13 +20,19 @@ const shot = async (page, name) => {
   await page.locator("#loading-screen").waitFor({ state: "hidden" });
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   assert.ok(fits, name + " is too wide");
-  if (screenshots) await page.screenshot({ path: screenshots + "/" + name + ".png", fullPage: true });
+  if (screenshots) await page.screenshot({
+    path: screenshots + "/" + name + ".png",
+    fullPage: true,
+    animations: "disabled",
+    style: ".firebase-emulator-warning { display: none !important; }",
+  });
 };
 const btn = (page, name) => page.getByRole("button", { name, exact: true });
 const title = (page, name) => page.getByRole("heading", { name, exact: true });
 const dashboard = (page) => page.getByRole("heading", { name: /^Welcome back(, .+)?$/, level: 1 });
-async function pageAt(path, width = 390) {
-  const page = await browser.newPage({ viewport: { width, height: 844 } });
+async function pageAt(path, width = 390, context) {
+  const session = context ?? await browser.newContext({ viewport: { width, height: 844 } });
+  const page = await session.newPage();
   page.setDefaultTimeout(12000);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("response", async (res) => {
@@ -80,6 +86,11 @@ async function mailCode(name, type) {
   assert.ok(code, "Emulator email missing for " + type);
   return code.oobCode;
 }
+function actionPath(mode, code) {
+  return "/account/action?" + new URLSearchParams({
+    mode, oobCode: code, continueUrl: "https://example.org/ignore",
+  });
+}
 async function verify(page, name) {
   const code = await mailCode(name, "VERIFY_EMAIL");
   const response = await fetch(
@@ -122,11 +133,33 @@ try {
   assert.equal(await member.getByText("Access Requests", { exact: true }).count(), 0);
   console.log("Legacy sign-in, deferral, search and direct URL protections passed");
 
+  // Simulate a verified legacy user whose original sync never reached the server.
+  await auth.updateUser("member" + tag, { emailVerified: true });
+  await member.reload();
+  await dashboard(member).waitFor();
+  const memberRow = db.doc("users/member" + tag);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if ((await memberRow.get()).get("verifiedAt")) break;
+    await member.waitForTimeout(100);
+  }
+  assert.ok((await memberRow.get()).get("verifiedAt"));
+  assert.equal(await btn(member, "Send verification email").count(), 0);
+  console.log("Already verified account recovered without resending email");
+
   const agent = await pageAt("/admin/access-requests", 375);
   await login(agent, "delegate");
   await btn(agent, "Send verification email").click();
   await agent.getByText("Email sent.", { exact: false }).waitFor();
+  await agent.route("**/api/access", (route) => route.fulfill({
+    status: 503, contentType: "application/json", body: "{}",
+  }), { times: 1 });
   await verify(agent, "delegate");
+  await agent.getByText("Email verified. Couldn’t update the dashboard.", { exact: true }).waitFor();
+  assert.equal(await btn(agent, "Resend email").count(), 0);
+  assert.equal(await btn(agent, "Grant access").count(), 0);
+  assert.equal(errors.length, 1);
+  assert.match(errors.shift(), /503/);
+  await btn(agent, "Try again").click();
   await btn(agent, "Grant access").waitFor();
   await agent.goto(origin + "/admin/accounts");
   await dashboard(agent).waitFor();
@@ -163,8 +196,20 @@ try {
   await shot(staff, "signup");
   await register(staff, "staff");
   await shot(staff, "verify");
-  await verify(staff, "staff");
-  await title(staff, "Getting started").waitFor();
+  const verifyPath = actionPath("verifyEmail", await mailCode("staff", "VERIFY_EMAIL"));
+  const verification = await pageAt(verifyPath, 390, staff.context());
+  await title(verification, "Email verified").waitFor();
+  assert.equal(new URL(verification.url()).search, "");
+  assert.equal(await verification.getByRole("link", { name: "Open dashboard" }).getAttribute("href"), "/dashboard");
+  await shot(verification, "email-verified");
+  await staff.bringToFront();
+  await title(staff, "Getting started").waitFor({ timeout: 18000 });
+  assert.equal(await staff.getByText("Verify your email", { exact: true }).count(), 0);
+  await verification.close();
+  const used = await pageAt(verifyPath);
+  await title(used, "Link expired or already used").waitFor();
+  await used.close();
+  console.log("Verification in a second tab, original tab recovery and used link passed");
   await shot(staff, "welcome");
   await btn(staff, "Skip tour").click();
   await title(staff, "Getting started").waitFor({ state: "hidden" });
@@ -207,15 +252,21 @@ try {
   await title(blocked, "Check your inbox").waitFor();
   const resetCode = await mailCode("blocked", "PASSWORD_RESET");
   const newPassword = "new-" + password;
-  const reset = await fetch(
-    authOrigin + "/identitytoolkit.googleapis.com/v1/accounts:resetPassword?key=demo",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ oobCode: resetCode, newPassword }),
-    },
-  );
-  assert.ok(reset.ok);
+  const wrongMode = await pageAt(actionPath("verifyEmail", resetCode));
+  await title(wrongMode, "Link expired or already used").waitFor();
+  await wrongMode.close();
+  const reset = await pageAt(actionPath("resetPassword", resetCode));
+  await title(reset, "Choose a new password").waitFor();
+  await shot(reset, "new-password");
+  await reset.getByLabel("New password", { exact: true }).fill(newPassword);
+  await btn(reset, "Save password").click();
+  await title(reset, "Password updated").waitFor();
+  await reset.close();
+  const usedReset = await pageAt(actionPath("resetPassword", resetCode));
+  await title(usedReset, "Link expired or already used").waitFor();
+  await usedReset.getByRole("link", { name: "Request another link" }).click();
+  await title(usedReset, "Reset your password").waitFor();
+  await usedReset.close();
   await btn(blocked, "Back to sign in").click();
   await blocked.locator("#password").fill(newPassword);
   await btn(blocked, "Sign in").click();
@@ -233,6 +284,18 @@ try {
   await login(owner, "owner");
   await title(owner, "Private access history").waitFor();
   await shot(owner, "accounts");
+  await owner.goto(origin + "/admin/access-requests");
+  await btn(owner, "Grant access").click();
+  await owner.locator("#access-find").fill(addr("delegate"));
+  await owner.getByRole("button", { name: /Use this address/ }).click();
+  await btn(owner, "Preapprove (1)").click();
+  await owner.getByText("Already has dashboard access.", { exact: true }).waitFor();
+  assert.equal(await owner.getByRole("dialog").getByRole("alert").count(), 0);
+  assert.equal(await owner.getByRole("dialog").getByText("Copy invitation").count(), 0);
+  assert.equal(await owner.getByText("No emails sent yet.").count(), 0);
+  assert.deepEqual(errors, []);
+  await btn(owner, "Done").click();
+  await owner.goto(origin + "/admin/accounts");
   const delegateRow = owner.getByText(addr("delegate"), { exact: true }).locator("..").locator("..");
   await btn(delegateRow, "Remove approvals").click();
   await btn(owner.getByRole("dialog"), "Remove approvals").click();
@@ -261,7 +324,7 @@ try {
   console.error(errors);
   for (const context of browser.contexts())
     for (const page of context.pages()) {
-      console.error(page.url(), (await page.locator("body").innerText()).slice(0, 430));
+      console.error(new URL(page.url()).pathname, (await page.locator("body").innerText()).slice(0, 430));
     }
   throw error;
 } finally {

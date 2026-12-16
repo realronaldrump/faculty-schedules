@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { services, localProject } from "../server/firebase.js";
 import { OWNER_UID } from "../src/utils/owner.js";
-import { runAccess } from "../server/access.js";
+import { addressKey, runAccess } from "../server/access.js";
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST)
   throw new Error("This test requires both Firebase emulators.");
@@ -33,6 +33,13 @@ const [owner, delegate, member, newcomer] = await Promise.all([
   user("new", { status: "unverified" }),
 ]);
 const read = async (collection, id) => (await db.collection(collection).doc(id).get()).data();
+assert.deepEqual(await act(owner, "invite", { email: delegate.email, returnExisting: true }), {
+  state: "active",
+});
+await assert.rejects(act(owner, "invite", { email: delegate.email }), { status: 409 });
+assert.equal(await read("accessInvites", addressKey(delegate.email)), undefined);
+assert.equal((await read("users", delegate.uid)).approverGrant, "initial");
+console.log("Existing approver keeps access without an invitation");
 await act(newcomer, "sync");
 const request = await read("accessRequests", newcomer.uid);
 assert.equal(request.scope, "department");
@@ -65,6 +72,7 @@ await assert.rejects(act(delegate, "invite", { email: emailFor("ignored") }), { 
 await act(owner, "delegate", { uid: delegate.uid });
 await act(owner, "disable", { uid: delegate.uid });
 assert.equal((await read("users", delegate.uid)).disabled, true);
+await assert.rejects(act(owner, "invite", { email: delegate.email, returnExisting: true }), { status: 409 });
 await assert.rejects(act(owner, "invite", { email: delegate.email }), { status: 409 });
 assert.equal((await act(delegate, "sync")).state, "disabled");
 await act(owner, "enable", { uid: delegate.uid });

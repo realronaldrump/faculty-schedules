@@ -3,6 +3,16 @@
   "version": 2,
   "routes": [
     {
+      "src": "/account/action/?",
+      "headers": {
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+        "X-Robots-Tag": "noindex"
+      },
+      "dest": "/index.html"
+    },
+    {
       "src": "/",
       "headers": { "Cache-Control": "no-cache" },
       "continue": true

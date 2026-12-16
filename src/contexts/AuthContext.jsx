@@ -187,6 +187,13 @@ export const AuthProvider = ({ children }) => {
             current,
           );
         }
+        // Reconcile a verification completed in another tab, including an earlier
+        // sync outage. An existing active account can still open the dashboard.
+        if (verified && before?.status === "active" && !before.disabled && !before.verifiedAt) {
+          current.getIdToken(true).then(() => {
+            if (valid()) return accessAction("sync", {}, current);
+          }).catch(() => console.warn("Could not record email verification."));
+        }
         if (!valid()) return;
         stopProfile = onSnapshot(
           ref,
@@ -263,8 +270,15 @@ export const AuthProvider = ({ children }) => {
     const promise = (async () => {
       await user.reload();
       if (!user.emailVerified || user !== auth.currentUser) return false;
-      await user.getIdToken(true);
-      await accessAction("sync", {}, user);
+      try {
+        await user.getIdToken(true);
+        await accessAction("sync", {}, user);
+      } catch (error) {
+        if (user === auth.currentUser) setVerification({ uid: user.uid, syncFailed: true });
+        throw error;
+      }
+      if (user !== auth.currentUser) return false;
+      setVerification({});
       setSession((previous) => (previous.user === user ? { ...previous, verified: true } : previous));
       return true;
     })();
@@ -278,7 +292,7 @@ export const AuthProvider = ({ children }) => {
 
   const mail = verification.uid === user?.uid ? verification : null;
   useEffect(() => {
-    if (!user || verified || loading || error || (stage !== "verify" && !isApproved)) return;
+    if (!user || verified || loading || error || mail?.syncFailed || (stage !== "verify" && !isApproved)) return;
     const check = () => {
       if (!document.hidden) checkVerification().catch(() => {});
     };
@@ -291,7 +305,7 @@ export const AuthProvider = ({ children }) => {
       document.removeEventListener("visibilitychange", check);
       clearInterval(timer);
     };
-  }, [user, stage, verified, isApproved, loading, error, mail?.sentAt, checkVerification]);
+  }, [user, stage, verified, isApproved, loading, error, mail?.sentAt, mail?.syncFailed, checkVerification]);
 
   const value = useMemo(
     () => ({

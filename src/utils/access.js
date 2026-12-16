@@ -66,5 +66,3 @@ export function accessStage(profile, verified) {
   if (profile.status === "pending" && profile.requestId) return "pending";
   return "error";
 }
-
-export const supportUrl = "https://hsd.robbins.baylor.edu/about-us/contact-us";

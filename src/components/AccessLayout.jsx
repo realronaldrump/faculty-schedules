@@ -1,5 +1,3 @@
-import { supportUrl } from "../utils/access";
-
 export default function AccessLayout({ title, description, children }) {
   return (
     <main className="min-h-screen flex flex-col items-center justify-center bg-[#f3f6f3] px-4 py-7 sm:py-12">
@@ -24,16 +22,6 @@ export default function AccessLayout({ title, description, children }) {
             {children}
           </div>
         </div>
-        <p className="mt-6 text-center text-gray-600 text-sm">
-          <a
-            href={supportUrl}
-            className="font-semibold underline underline-offset-4"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Contact the HSD office
-          </a>
-        </p>
       </div>
     </main>
   );

@@ -12,6 +12,7 @@ import ConfirmDialog from "../shared/ConfirmDialog";
 import { VerificationActions } from "../AccountStatusScreen";
 
 import { formatTime, LoadStatus } from "./AccessList";
+import MemberAccess from "./MemberAccess";
 
 function DraftActions({ email, type, expiresAt }) {
   const [copied, setCopied] = useState(false);
@@ -223,7 +224,8 @@ function GrantDialog({ people, isOwner, onClose, directoryError }) {
 }
 
 function Inbox() {
-  const { user, isOwner } = useAuth();
+  const { user, userProfile, isOwner } = useAuth();
+  const canManage = isOwner || userProfile?.accessManager === true;
   const { people, loadPeople, error } = usePeople();
   const { showNotification } = useUI();
   const requests = useRequests();
@@ -318,68 +320,75 @@ function Inbox() {
           <DraftActions email={email} type="approved" />
         </div>
       ))}
-      <section className="space-y-3">
-        <h2 className="text-xl">Awaiting approval {waiting.length > 0 && "(" + waiting.length + ")"}</h2>
-        <div className="bg-white border border-gray-200 divide-y rounded-xl">
-          <LoadStatus data={requests} empty="No pending requests." />
-          {waiting.map((row) => {
-            const person = choices.find((p) => p.email === row.email);
-            return (
-              <div key={row.id} className="flex flex-wrap gap-4 justify-between items-center p-5">
-                <div className="min-w-0 break-words">
-                  <p className="font-bold text-lg text-baylor-green">{row.displayName}</p>
-                  <p>{row.email}</p>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Email verified · {formatTime(row.requestedAt)}
-                  </p>
-                  <p className="text-sm font-medium mt-1">
-                    {person
-                      ? "Directory match · " + [person.name, person.jobTitle].filter(Boolean).join(" · ")
-                      : "No active directory match"}
-                  </p>
-                  {row.scope === "owner" && (
-                    <p className="text-amber-800 text-sm">Owner review required</p>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    className="btn-primary"
-                    onClick={() => setDecision({ action: "approve", row })}
-                  >
-                    Approve access
-                  </button>
-                  {isOwner && (
+      {canManage && !requests.loading && !requests.error && !waiting.length ? (
+        <p className="text-sm text-muted">No pending requests.</p>
+      ) : (
+        <section className="space-y-3">
+          <h2 className="text-xl">Awaiting approval {waiting.length > 0 && "(" + waiting.length + ")"}</h2>
+          <div className="bg-white border border-gray-200 divide-y rounded-xl">
+            <LoadStatus data={requests} empty="No pending requests." />
+            {waiting.map((row) => {
+              const person = choices.find((p) => p.email === row.email);
+              return (
+                <div key={row.id} className="flex flex-wrap gap-4 justify-between items-center p-5">
+                  <div className="min-w-0 break-words">
+                    <p className="font-bold text-lg text-baylor-green">{row.displayName}</p>
+                    <p>{row.email}</p>
+                    <p className="text-sm text-gray-600 mt-1">
+                      Email verified · {formatTime(row.requestedAt)}
+                    </p>
+                    <p className="text-sm font-medium mt-1">
+                      {person
+                        ? "Directory match · " + [person.name, person.jobTitle].filter(Boolean).join(" · ")
+                        : "No active directory match"}
+                    </p>
+                    {row.scope === "owner" && (
+                      <p className="text-amber-800 text-sm">Owner review required</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
                     <button
-                      className="btn-ghost"
-                      onClick={() => setDecision({ action: "decline", row })}
+                      className="btn-primary"
+                      onClick={() => setDecision({ action: "approve", row })}
                     >
-                      Decline
+                      Approve access
                     </button>
-                  )}
+                    {isOwner && (
+                      <button
+                        className="btn-ghost"
+                        onClick={() => setDecision({ action: "decline", row })}
+                      >
+                        Decline
+                      </button>
+                    )}
+                  </div>
                 </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {canManage && <MemberAccess pendingCount={waiting.length} inviteCount={open.length} />}
+      {(!canManage || invites.loading || invites.error || open.length > 0) && (
+        <section>
+          <h2 className="text-xl">{isOwner ? "Open invitations" : "Your open invitations"}</h2>
+          <div className="bg-white border border-gray-200 divide-y rounded-xl">
+            <LoadStatus data={{ ...invites, rows: open }} empty="No open invitations." />
+            {open.map((row) => (
+              <div key={row.id} className="p-5 flex flex-wrap items-center gap-4 justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold break-words">{row.email}</p>
+                  <p className="text-xs text-gray-600 mb-2">Expires {formatTime(row.expiresAt)}</p>
+                  <DraftActions type="invite" email={row.email} expiresAt={row.expiresAt.toMillis()} />
+                </div>
+                <button className="btn-ghost" onClick={() => setDecision({ action: "cancel", row })}>
+                  Cancel invitation
+                </button>
               </div>
-            );
-          })}
-        </div>
-      </section>
-      <section>
-        <h2 className="text-xl">{isOwner ? "Open invitations" : "Your open invitations"}</h2>
-        <div className="bg-white border border-gray-200 divide-y rounded-xl">
-          <LoadStatus data={{ ...invites, rows: open }} empty="No open invitations." />
-          {open.map((row) => (
-            <div key={row.id} className="p-5 flex flex-wrap items-center gap-4 justify-between">
-              <div className="min-w-0">
-                <p className="font-semibold break-words">{row.email}</p>
-                <p className="text-xs text-gray-600 mb-2">Expires {formatTime(row.expiresAt)}</p>
-                <DraftActions type="invite" email={row.email} expiresAt={row.expiresAt.toMillis()} />
-              </div>
-              <button className="btn-ghost" onClick={() => setDecision({ action: "cancel", row })}>
-                Cancel invitation
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
       {granting && (
         <GrantDialog
           people={choices}

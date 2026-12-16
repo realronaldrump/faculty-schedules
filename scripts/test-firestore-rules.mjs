@@ -34,7 +34,7 @@ try {
       });
     await profile("approved", { status: "active", disabled: false });
     await profile("editor", { status: "active", disabled: false });
-    await profile("delegate", { status: "active", approverGrant: "grant", disabled: false });
+    await profile("delegate", { status: "active", approverGrant: "grant", accessManager: true, disabled: false });
     await setDoc(doc(firestore, "accessRequests", "pending"), { scope: "department" });
     await setDoc(doc(firestore, "accessRequests", "external"), { scope: "owner" });
     await setDoc(doc(firestore, "accessInvites", "own"), { by: "delegate" });
@@ -164,6 +164,10 @@ try {
   }
   await assertSucceeds(updateDoc(doc(approved, "users", "approved"), { welcome: false }));
   await assertFails(updateDoc(doc(approved, "users", "approved"), { approverGrant: "yes" }));
+  await assertFails(updateDoc(doc(approved, "users", "approved"), { accessManager: true }));
+  await assertFails(updateDoc(doc(delegate, "users", "delegate"), { accessManager: false }));
+  await assertFails(updateDoc(doc(delegate, "users", OWNER_UID), { disabled: true }));
+  await assertFails(updateDoc(doc(delegate, "users", "approved"), { status: "disabled", disabled: true }));
   await assertFails(updateDoc(doc(delegate, "users", "pending"), { status: "active" }));
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const store = context.firestore();

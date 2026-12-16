@@ -6,7 +6,8 @@
 - A new colleague chooses **Request access** and verifies the email address. An unexpired invitation grants access immediately. Otherwise a request appears under **Administration → Access Requests**. Leave the page open for automatic entry or sign in later.
 - The owner and verified approvers can select **Grant access**, choose one or more entries or type an address, then **Preapprove**. Share the instructions using **Open email draft** or **Copy invitation**. Invitations last seven days. Editing a directory record never grants access. If the linked address changes, the new user needs review.
 - A badge shows pending requests. Check the verified email before approving. Use the confirmation draft if the new user needs an email. Only verification and password resets send automatically. No outbound email service or domain is required.
-- The owner handles outside addresses, previous logins, declines, suspensions and approver assignments. Removing approval rights or disabling a user cancels that person's open invitations. Re-enabling restores regular access only.
+- The owner and verified approvers with user management can open **Administration → Access Requests → Current users**. Choose **Remove access** next to a name and confirm. To undo it, expand **Removed users** and choose **Restore access**. Department records stay intact. Removing access cancels open invitations from that user and clears any special privileges. Restoring access brings back regular editing only.
+- The owner is protected. Removing your own access requires an extra confirmation. Only the owner can manage permissions in **Administration → Accounts**. On an approver’s row, choose **Allow user management** or **Limit to approvals**. Standard approvers can still invite and approve, but cannot list or change existing accounts. The owner also handles new outside addresses, previous logins, declines and approver assignments.
 
 ## Email links
 
@@ -19,6 +20,8 @@ Both server endpoints check that Firebase accepts the configured service account
 `src/main.jsx` gates application providers. The client listens to its own account and receives a minimal live list from `accessRequests` and `accessInvites` when permitted. App data uses the existing Firestore connection.
 
 The Vercel function `api/access.js` authenticates the Firebase ID token. `server/access.js` validates the current identity and reads the actor's active grant inside each transaction. Only this service changes account state. Profile activity and welcome dismissal remain self-writable. Owner identity is pinned in `src/utils/owner.js` and `firestore.rules`. New accounts require matching verified email. Existing active accounts keep access while they verify. Delegates must verify before using their grant.
+
+The access API lists current and disabled members only for the owner or a verified approver with the separate `accessManager` permission. It returns names, email addresses, status and opaque identifiers for the selected account and revision. Every update rechecks authorization and the target account. Old logins, declined requests, activity, approval grants and history are excluded. Firestore profile reads stay restricted to the account holder and owner.
 
 The private decision history and previous access records live in `accessHistory` and `accessArchive`. Only the owner can read them. Previous Firebase logins without a profile are held for review in `accessHolds`. They remain inactive. General Recent Changes continues to show department edits.
 

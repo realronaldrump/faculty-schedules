@@ -38,7 +38,7 @@ async function pageAt(path, width = 390, context) {
   page.on("response", async (res) => {
     if (res.url().endsWith("/api/access") && !res.ok())
       errors.push(
-        "Access response " + res.status() + ": " + (await res.text().catch(() => "")).slice(0, 100),
+        "Access response " + res.status() + " (" + res.request().postDataJSON()?.action + ") " + (await res.text().catch(() => "")).slice(0, 100),
       );
   });
   // Tests must never contact production, even if Vite was started incorrectly.
@@ -47,6 +47,14 @@ async function pageAt(path, width = 390, context) {
     return [origin, authOrigin, "http://127.0.0.1:8080"].includes(url.origin)
       ? route.continue()
       : route.abort();
+  });
+  // The emulator adds its own fixed footer on top of the bottom row on phones.
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = ".firebase-emulator-warning { pointer-events: none; }";
+      document.head.appendChild(style);
+    });
   });
   await page.goto(origin + path);
   return page;
@@ -106,7 +114,7 @@ async function verify(page, name) {
 }
 try {
   const [delegateId] = await Promise.all([
-    seed("delegate", { approverGrant: "test-" + tag }),
+    seed("delegate", { approverGrant: "test-" + tag, accessManager: true }),
     seed("owner"),
     seed("member"),
     seed("blocked", { status: "disabled", disabled: true }),
@@ -149,6 +157,7 @@ try {
   const agent = await pageAt("/admin/access-requests", 375);
   await login(agent, "delegate");
   await btn(agent, "Send verification email").click();
+  assert.equal(await title(agent, "Current users").count(), 0);
   await agent.getByText("Email sent.", { exact: false }).waitFor();
   await agent.route("**/api/access", (route) => route.fulfill({
     status: 503, contentType: "application/json", body: "{}",
@@ -175,7 +184,34 @@ try {
     return row.top >= menu.top && row.bottom <= menu.bottom;
   }), "The active page should be visible when the sidebar opens");
   await btn(agent, "Close menu").click();
+  const current = agent.getByRole("region", { name: "Current users" });
+  const inList = (list, account) => list.getByRole("listitem").filter({ hasText: addr(account) });
+  const ownerEntry = inList(current, "owner");
+  await ownerEntry.getByText("Owner", { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await ownerEntry.getByRole("button").count(), 0);
+  assert.equal(await agent.getByText(/Last active|Private access history|Remove approvals/).count(), 0);
+  assert.equal(await agent.getByText(addr("blocked"), { exact: true }).isVisible(), false);
   await shot(agent, "access");
+  const removeMember = inList(current, "member").getByRole("button", { name: /Remove access/ });
+  const dialog = agent.getByRole("dialog");
+  await removeMember.click();
+  await btn(dialog, "Cancel").click();
+  await dashboard(member).waitFor();
+  await removeMember.click();
+  await btn(dialog, "Remove access").click();
+  await title(member, "Account disabled").waitFor();
+  await removeMember.waitFor({ state: "detached" });
+  await agent.getByText(/Removed users/).first().click();
+  const restoreMember = inList(agent, "member").getByRole("button", { name: /Restore access/ });
+  await restoreMember.click();
+  await btn(dialog, "Restore access").click();
+  await dashboard(member).waitFor();
+  await removeMember.waitFor();
+  await inList(current, "delegate").getByRole("button", { name: /Remove my access/ }).click();
+  assert.ok(await btn(dialog, "Remove my access").isDisabled());
+  await btn(dialog, "Cancel").click();
+  console.log("Protected owner, removal, restoration and open-session changes passed");
+  await agent.getByText(/Removed users/).first().click();
   await btn(agent, "Grant access").click();
   await agent.locator("#access-find").fill("Staff" + tag);
   await agent.getByRole("button", { name: new RegExp("Staff" + tag) }).click();
@@ -297,10 +333,19 @@ try {
   await btn(owner, "Done").click();
   await owner.goto(origin + "/admin/accounts");
   const delegateRow = owner.getByText(addr("delegate"), { exact: true }).locator("..").locator("..");
+  await btn(delegateRow, "Limit to approvals").click();
+  await btn(owner.getByRole("dialog"), "Limit to approvals").click();
+  await current.waitFor({ state: "detached" });
+  await btn(agent, "Grant access").waitFor();
+  await btn(delegateRow, "Allow user management").click();
+  await btn(owner.getByRole("dialog"), "Allow user management").click();
+  await removeMember.waitFor();
   await btn(delegateRow, "Remove approvals").click();
   await btn(owner.getByRole("dialog"), "Remove approvals").click();
   await dashboard(agent).waitFor();
-  assert.equal((await db.collection("users").doc(delegateId).get()).data().approverGrant, undefined);
+  const revoked = (await db.collection("users").doc(delegateId).get()).data();
+  assert.equal(revoked.approverGrant, undefined);
+  assert.equal(revoked.accessManager, undefined);
   console.log("Disabled account, password recovery and live revocation passed");
   assert.deepEqual(errors, []);
   const retry = await pageAt("/?access=request");

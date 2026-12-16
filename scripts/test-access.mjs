@@ -48,7 +48,19 @@ assert.equal(request.lastActiveAt, undefined);
 const target = { uid: newcomer.uid, requestId: request.requestId };
 await assert.rejects(act(member, "approve", target), { status: 403 });
 await assert.rejects(act({ ...delegate, email_verified: false }, "approve", target), { status: 403 });
-await act(delegate, "approve", target);
+const closedTransaction = Object.assign(new Error("Closed transaction"), {
+  code: 3, details: "Transaction is invalid or closed.",
+});
+let attempts = 0;
+const interrupted = {
+  collection: db.collection.bind(db),
+  runTransaction: (submit) => {
+    if (++attempts === 1) throw closedTransaction;
+    return db.runTransaction(submit);
+  },
+};
+await runAccess({ db: interrupted, auth, actor: delegate, input: { action: "approve", ...target } });
+assert.equal(attempts, 2);
 assert.equal((await read("users", newcomer.uid)).status, "active");
 assert.equal(await read("accessRequests", newcomer.uid), undefined);
 assert.equal((await act(owner, "approve", target)).state, "handled");
@@ -117,3 +129,69 @@ await person.update({ email: emailFor("changed") });
 const changed = await user("directory", { status: "unverified" });
 assert.equal((await act(changed, "sync")).state, "pending");
 console.log("Owner review, decline, cancellation, expiry and directory change checks passed");
+
+// Managing existing users is a separate, revocable permission.
+const roster = async (actor) => (await act(actor, "listMembers")).members;
+const memberKey = (rows, account) => {
+  const row = rows.find((item) => item.id === account.uid);
+  assert.ok(row);
+  return { uid: row.id, version: row.version };
+};
+const manager = await user("manager", {
+  approverGrant: "manager-grant", lastActiveAt: new Date(), lastLoginAt: new Date(),
+});
+const grantTarget = { uid: manager.uid };
+await assert.rejects(roster(manager), { status: 403 });
+await assert.rejects(roster(member), { status: 403 });
+await assert.rejects(act(manager, "allowManagement", grantTarget), { status: 403 });
+await act(owner, "allowManagement", grantTarget);
+const initial = await roster(manager);
+assert.ok(initial.some((row) => row.id === owner.uid));
+assert.ok(!initial.some((row) => [older.uid, late.uid, changed.uid].includes(row.id)));
+for (const row of initial) {
+  assert.deepEqual(Object.keys(row).sort(), ["displayName", "email", "id", "status", "version"]);
+  assert.ok(["active", "disabled"].includes(row.status));
+}
+const ownerKey = memberKey(initial, owner);
+const victim = memberKey(initial, member);
+const self = memberKey(initial, manager);
+const unverified = { ...manager, email_verified: false };
+await assert.rejects(roster(unverified), { status: 403 });
+await assert.rejects(act(unverified, "disable", victim), { status: 403 });
+await auth.updateUser(manager.uid, { emailVerified: false });
+await assert.rejects(roster(manager), { status: 403 });
+await auth.updateUser(manager.uid, { emailVerified: true });
+for (const action of ["disable", "enable", "revoke", "delegate", "allowManagement", "limitManagement"]) {
+  await assert.rejects(act(manager, action, { ...ownerKey, removeSelf: true }), { status: 403 });
+}
+for (const action of ["delegate", "revoke", "allowManagement", "limitManagement", "decline"]) {
+  await assert.rejects(act(manager, action, victim), { status: 403 });
+}
+await assert.rejects(act(manager, "enable", held), { status: 403 });
+await assert.rejects(act(manager, "disable", self), { status: 403 });
+await assert.rejects(act(manager, "disable", { ...victim, version: "stale" }), { status: 409 });
+await db.doc("users/" + member.uid).update({ lastActiveAt: new Date() });
+await act(manager, "disable", victim);
+assert.equal((await act(member, "sync")).state, "disabled");
+const disabledKey = memberKey(await roster(manager), member);
+await act(manager, "enable", disabledKey);
+assert.equal((await act(member, "sync")).state, "active");
+await assert.rejects(act(manager, "disable", victim), { status: 409 });
+const decisions = await db.collection("accessHistory").where("actor", "==", manager.uid).get();
+assert.deepEqual(decisions.docs.map((doc) => doc.get("event")).sort(), ["disable", "enable"]);
+const outstanding = await act(delegate, "invite", { email: emailFor("outstanding") });
+await act(manager, "disable", memberKey(await roster(manager), delegate));
+assert.equal(await read("accessInvites", outstanding.inviteId), undefined);
+await act(manager, "enable", memberKey(await roster(manager), delegate));
+assert.equal((await read("users", delegate.uid)).approverGrant, undefined);
+await act(owner, "limitManagement", grantTarget);
+await assert.rejects(roster(manager), { status: 403 });
+await assert.rejects(act(manager, "disable", memberKey(await roster(owner), member)), { status: 403 });
+await act(owner, "allowManagement", grantTarget);
+await act(manager, "disable", { ...memberKey(await roster(manager), manager), removeSelf: true });
+await assert.rejects(roster(manager), { status: 403 });
+await act(owner, "enable", grantTarget);
+assert.equal((await read("users", manager.uid)).accessManager, undefined);
+assert.equal((await read("users", manager.uid)).approverGrant, undefined);
+assert.equal((await read("users", owner.uid)).status, "active");
+console.log("Verified access management, private fields, owner protection and restoration passed");

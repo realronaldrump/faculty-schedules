@@ -30,6 +30,20 @@ const cleanName = (value) =>
   typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 90) : "";
 const verified = (account) => account.emailVerified && !account.disabled;
 
+const memberActions = new Set(["listMembers", "disable", "enable"]);
+
+// Only these fields cross the access API. The version protects an open
+// confirmation from a later account change without exposing activity dates.
+function memberRow(uid, profile) {
+  if (!profile || profile.uid !== uid || !isAddress(profile.email)) return null;
+  const removed = profile.status === "disabled" && profile.disabled === true && !profile.ownerReview;
+  if (!isActive(profile) && !removed) return null;
+  const { email, status, updatedAt } = profile;
+  const displayName = cleanName(profile.displayName);
+  const version = addressKey(JSON.stringify([uid, email, displayName, status, updatedAt]));
+  return { id: uid, email, displayName, status, version };
+}
+
 async function getIdentity(auth, uid) {
   try {
     return await auth.getUser(uid);
@@ -51,9 +65,24 @@ async function hasCurrentGrant(tx, users, invite) {
   return activeDelegate(approver) && approver.approverGrant === invite.grant;
 }
 
+export async function runAccess(context) {
+  try {
+    return await accessAttempt(context);
+  } catch (error) {
+    // After contention Firestore can close a transaction before its next read.
+    // Retry once from scratch, only for a read or a versioned decision.
+    const { action, requestId, version } = context.input;
+    const retryable = action === "listMembers" || (action === "approve" && requestId) ||
+      (memberActions.has(action) && version);
+    if (!retryable || error.code !== 3 || error.details !== "Transaction is invalid or closed.")
+      throw error;
+    return accessAttempt(context);
+  }
+}
+
 // The browser supplies an intent, never its own privileges or verification state.
 // Every decision re-reads both profiles in the same transaction as the audit entry.
-export async function runAccess({ db, auth, actor, input }) {
+async function accessAttempt({ db, auth, actor, input }) {
   const { action } = input;
   const owner = isOwnerUid(actor.uid);
   const email = normalizeEmail(actor.email);
@@ -67,7 +96,8 @@ export async function runAccess({ db, auth, actor, input }) {
   requireAccess(!self.disabled && normalizeEmail(self.email) === email);
   const confirmed = actor.email_verified === true && verified(self);
   requireAccess(
-    action === "sync" || owner || (confirmed && ["approve", "invite", "cancel"].includes(action)),
+    action === "sync" || owner ||
+      (confirmed && (memberActions.has(action) || ["approve", "invite", "cancel"].includes(action))),
   );
 
   return db.runTransaction(async (tx) => {
@@ -151,6 +181,16 @@ export async function runAccess({ db, auth, actor, input }) {
     }
 
     requireAccess(owner || (activeDelegate(profile) && confirmed));
+    if (memberActions.has(action)) requireAccess(owner || profile.accessManager === true);
+    if (action === "listMembers") {
+      const rows = await tx.get(
+        users.where("status", "in", ["active", "disabled"])
+          .select("uid", "email", "displayName", "status", "disabled", "ownerReview", "updatedAt"),
+      );
+      const members = rows.docs.map((doc) => memberRow(doc.id, doc.data())).filter(Boolean);
+      return { state: "listed", members };
+    }
+
     if (action === "invite" || action === "cancel") {
       const address = normalizeEmail(input.email);
       requireAccess(isAddress(address), 400, "Enter a valid email address.");
@@ -207,7 +247,8 @@ export async function runAccess({ db, auth, actor, input }) {
     }
 
     const uid = id(input.uid);
-    requireAccess(uid !== actor.uid && !isOwnerUid(uid));
+    requireAccess(!isOwnerUid(uid));
+    requireAccess(uid !== actor.uid || (action === "disable" && input.removeSelf === true));
     const targetRef = users.doc(uid);
     const target = (await tx.get(targetRef)).data();
     requireAccess(target, 409, unavailable);
@@ -238,7 +279,12 @@ export async function runAccess({ db, auth, actor, input }) {
       audit("approved", target.email, uid);
       return { state: "approved", email: target.email };
     }
-    requireAccess(owner);
+    requireAccess(owner || memberActions.has(action));
+    if (memberActions.has(action) && (!owner || input.version !== undefined)) {
+      const row = memberRow(uid, target);
+      requireAccess(row);
+      requireAccess(row.version === input.version, 409, "Access changed. Check the list and try again.");
+    }
     const changes = { updatedAt: now() };
     switch (action) {
       case "disable":
@@ -267,14 +313,22 @@ export async function runAccess({ db, auth, actor, input }) {
           disabled: false,
           approvedAt: now(),
           disabledAt: FieldValue.delete(),
+          approverGrant: FieldValue.delete(),
+          accessManager: FieldValue.delete(),
           ownerReview: false,
         });
         if (target.status === "declined") changes.welcome = true;
         break;
       }
+      case "allowManagement":
+      case "limitManagement":
+        requireAccess(activeDelegate(target), 409, "This account can no longer approve.");
+        changes.accessManager = action === "allowManagement" ? true : FieldValue.delete();
+        break;
       case "delegate":
         requireAccess(isActive(target) && !target.approverGrant, 409, "Check the account status.");
         changes.approverGrant = randomUUID();
+        changes.accessManager = FieldValue.delete();
         break;
       case "revoke":
         requireAccess(activeDelegate(target), 409, "This account can no longer approve.");
@@ -289,6 +343,7 @@ export async function runAccess({ db, auth, actor, input }) {
         audit("canceled", invite.data().email);
       }
       changes.approverGrant = FieldValue.delete();
+      changes.accessManager = FieldValue.delete();
       tx.delete(requests.doc(uid));
       tx.delete(invites.doc(addressKey(target.email)));
     }

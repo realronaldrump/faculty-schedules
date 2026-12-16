@@ -14,10 +14,18 @@ import { formatTime, LoadStatus } from "./AccessList";
 const actions = {
   disable: ["Disable", "will lose access immediately. Their open invitations will be canceled."],
   enable: ["Re-enable", "will regain full editing access."],
+  allowManagement: [
+    "Allow user management",
+    "will be able to remove and restore dashboard access for anyone except the owner.",
+  ],
+  limitManagement: [
+    "Limit to approvals",
+    "will keep approval rights but can no longer remove or restore access.",
+  ],
   delegate: ["Allow approvals", "can invite and approve Baylor colleagues after verifying their email."],
   revoke: [
     "Remove approvals",
-    "will keep dashboard access. Their approval privileges and open invitations will be canceled.",
+    "will keep dashboard access. Approval rights, user management and open invitations will be removed.",
   ],
 };
 
@@ -39,6 +47,8 @@ const events = {
   disable: "Disabled",
   enable: "Re-enabled",
   decline: "Declined",
+  allowManagement: "Allowed user management",
+  limitManagement: "Limited to approvals",
   delegate: "Granted approvals",
   revoke: "Removed approvals",
 };
@@ -131,7 +141,9 @@ function OwnerAccounts() {
           const buttons = owner
             ? []
             : active
-              ? [account.approverGrant ? "revoke" : "delegate", "disable"]
+              ? account.approverGrant
+                ? [account.accessManager ? "limitManagement" : "allowManagement", "revoke", "disable"]
+                : ["delegate", "disable"]
               : isBlocked(account)
                 ? ["enable"]
                 : [];
@@ -150,7 +162,7 @@ function OwnerAccounts() {
                   {account.approverGrant && (
                     <span className="inline-flex gap-1 items-center font-semibold text-baylor-green">
                       <ShieldCheck size={16} />
-                      Approver
+                      {account.accessManager ? "Approver · Manages users" : "Approver"}
                     </span>
                   )}
                 </div>
@@ -189,7 +201,7 @@ function OwnerAccounts() {
               {decision.account.email} {labels[1]}
             </span>
           }
-          variant={["disable", "revoke"].includes(decision.action) ? "danger" : "info"}
+          variant={["disable", "revoke", "limitManagement"].includes(decision.action) ? "danger" : "info"}
           confirmText={busy ? "Saving…" : labels[0]}
           confirmDisabled={busy}
           onConfirm={submit}

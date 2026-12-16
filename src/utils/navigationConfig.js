@@ -378,7 +378,8 @@ const sections = [
         label: "Access Requests",
         path: "admin/access-requests",
         canonicalId: "admin/access-requests",
-        description: "Invite colleagues and approve verified requests.",
+        description: "Invite colleagues and review dashboard access.",
+        keywords: "users grant approve remove restore disable re-enable",
         icon: UserCheck,
       },
       {

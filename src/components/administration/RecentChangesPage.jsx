@@ -195,7 +195,7 @@ const RecentChangesPage = () => {
                 placeholder="Search changes…"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="input-field pl-10"
+                className="form-input pl-10"
               />
             </div>
 
@@ -208,7 +208,6 @@ const RecentChangesPage = () => {
                     id="changes-action"
                     value={selectedAction}
                     onChange={(e) => setSelectedAction(e.target.value)}
-                    className="input-field"
                   >
                     <option value="all">All Actions</option>
                     {uniqueActions.map(action => (
@@ -223,7 +222,6 @@ const RecentChangesPage = () => {
                     id="changes-collection"
                     value={selectedCollection}
                     onChange={(e) => setSelectedCollection(e.target.value)}
-                    className="input-field"
                   >
                     <option value="all">All Collections</option>
                     {uniqueCollections.map(collection => (
@@ -238,7 +236,6 @@ const RecentChangesPage = () => {
                     id="changes-source"
                     value={selectedSource}
                     onChange={(e) => setSelectedSource(e.target.value)}
-                    className="input-field"
                   >
                     <option value="all">All Sources</option>
                     {uniqueSources.map(source => (
@@ -261,16 +258,16 @@ const RecentChangesPage = () => {
                 <h3 className="university-card-title">{date}</h3>
                 <span className="text-sm text-gray-500">{changes.length} change{changes.length !== 1 ? 's' : ''}</span>
               </div>
-              <div className="university-card-content">
+              <div className="p-3 sm:px-6 sm:py-4">
                 <div className="space-y-3">
                   {changes.map((change, index) => (
-                    <div key={change.id || index} className="flex items-start space-x-3 p-4 bg-gray-50 rounded-lg">
+                    <div key={change.id || index} className="flex items-start gap-2 rounded-lg bg-gray-50 p-3 sm:gap-3 sm:p-4">
                       <div className={`p-2 rounded-full ${change.actionColor.replace('text-', 'bg-').replace('-600', '-100')}`}>
                         {getActionIcon(change.action)}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:justify-between sm:gap-4">
+                          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                             <p className="text-sm font-medium text-gray-900">
                               <span className={`${change.actionColor} font-semibold`}>
                                 {change.displayAction}
@@ -319,14 +316,14 @@ const RecentChangesPage = () => {
                             {change.metadata && Object.keys(change.metadata).length > 0 && !change.metadata.fieldChanges && (
                               <div className="mt-2 text-xs text-gray-600">
                                 {Object.entries(change.metadata).map(([key, value]) => (
-                                  <span key={key} className="inline-block mr-4">
+                                  <span key={key} className="mr-4 inline-block max-w-full">
                                     {key}: {String(value)}
                                   </span>
                                 ))}
                               </div>
                             )}
                           </div>
-                          <div className="text-right">
+                          <div className="flex shrink-0 flex-wrap gap-x-2 sm:block sm:text-right">
                             <p className="text-xs text-gray-500">{change.timeAgo}</p>
                             <p className="text-xs text-gray-600">
                               {new Date(change.timestamp).toLocaleTimeString()}

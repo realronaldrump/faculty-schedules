@@ -71,6 +71,16 @@ const event = (id, uid, time, pageId = "dashboard", extra = {}) => ({
 });
 
 describe("activity exploration", () => {
+  it("uses the newest available name and email regardless of summary order", () => {
+    const old = { ...rows[0], dateKey: "2026-09-07", displayName: "staff", email: "old@example.edu" };
+    const fresh = { ...old, dateKey: "2026-09-08", displayName: "Alex Sample", email: "new@example.edu" };
+    const blank = { ...fresh, dateKey: "2026-09-09", displayName: "", email: "" };
+    for (const days of [[old, fresh, blank], [blank, fresh, old]]) {
+      const model = buildUsageModel({ ...options, rows: days });
+      expect(model.people[0]).toMatchObject({ label: "Alex Sample", email: "new@example.edu" });
+    }
+  });
+
   it("reconciles independently stored failures without double-counting timeline and daily reports", () => {
     const failure = {
       pageId: "room-grids",

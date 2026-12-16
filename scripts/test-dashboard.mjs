@@ -144,6 +144,21 @@ try {
   await main.getByText(retired.email, { exact: true }).first().waitFor();
   console.log("Filtered recipients, clipboard and inactive worker opt-in passed.");
 
+  await open("/scheduling/rooms?tab=browse");
+  await button("Reservations").click();
+  await button("Book room").waitFor();
+  const visits = db.collection("userActivityEvents").where("uid", "==", tag);
+  let reservationEvent;
+  for (let i = 0; i < 40 && !reservationEvent; i++) {
+    const snapshot = await visits.get();
+    reservationEvent = snapshot.docs.map((d) => d.data()).find((event) =>
+      event.eventType === "page_enter" && event.pageId === "scheduling/rooms?tab=reservations");
+    if (!reservationEvent) await page.waitForTimeout(100);
+  }
+  assert.equal(reservationEvent?.previousPageId, "scheduling/rooms");
+  assert.equal(reservationEvent.pageLabel, "Reservations");
+  console.log("Activity recorded a transition from Browse to Reservations.");
+
   await open("/courses/manage");
   await button("Filter by Day…").click();
   await page.getByText("Monday", { exact: true }).first().click();

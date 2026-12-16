@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { activityPageId } from "../utils/navigationMeta";
 import { readPreference, savePreference } from "../utils/preferences";
 import { useAuth } from "./AuthContext.jsx";
 import {
@@ -648,15 +649,15 @@ export const TUTORIALS = {
           "Click 'Save Student' to finish the practice form.",
         target: '[data-tutorial="save-student-btn"]',
         position: "top",
-        action: "Click Save Student to create the record",
+        action: "Click Save Student to finish practice",
         actionType: "click",
         completionTarget: '[data-tutorial="tutorial-student-saved"]',
       },
       {
         id: "complete",
-        title: "Tutorial Complete! 🎉",
+        title: "Practice complete",
         content:
-          "Practice complete. No student was added to the directory.",
+          "No student was added to the directory.",
         target: null,
         position: "center",
         action: null,
@@ -1471,6 +1472,8 @@ export const TutorialProvider = ({ children }) => {
             );
           } catch (error) {
             console.warn("Failed to record tutorial completion:", error);
+            setTutorialError("Couldn’t save progress. Select Finish to try again.");
+            return;
           }
 
           // Emit a semantic activity event so completions surface in the owner's
@@ -1478,9 +1481,7 @@ export const TutorialProvider = ({ children }) => {
           try {
             await logUserActivityEvent({
               actor,
-              currentPage: (finishedTutorial.targetPage || "help/tutorials").split(
-                "?",
-              )[0],
+              currentPage: activityPageId(finishedTutorial.targetPage || "help/tutorials"),
               eventType: "action",
               actionKey: "tutorial_completed",
               metadata: {
@@ -1527,6 +1528,7 @@ export const TutorialProvider = ({ children }) => {
 
   const prevStep = useCallback(() => {
     if (currentStepIndex > 0) {
+      setTutorialError("");
       setCurrentStepIndex((prev) => prev - 1);
       setActionCompleted(false);
     }

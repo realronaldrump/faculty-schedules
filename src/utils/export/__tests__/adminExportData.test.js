@@ -221,6 +221,16 @@ const sourceData = {
 };
 
 describe("buildAdminExportPackage", () => {
+  it("keeps entries with missing optional acronym fields readable", async () => {
+    const source = { ...sourceData, baylorAcronyms: [
+      { id: "legacy", acronym: "HSD", definition: "Human Sciences and Design" },
+    ] };
+    const result = await buildAdminExportPackage({ sourceData: source });
+    expect(result.rowsBySheetId[SHEET_IDS.baylorAcronyms][0]).toMatchObject({
+      acronym: "HSD", standsFor: "Human Sciences and Design", category: "Uncategorized", description: "",
+    });
+  });
+
   it("includes every current operational sheet in the bulk workbook", async () => {
     const result = await buildAdminExportPackage({ sourceData });
 

@@ -55,7 +55,7 @@ npm test -- --run
 ### Access model
 
 - Approved users can view and edit shared data. New accounts verify their email before approval.
-- Delegated approvers can invite and approve Baylor colleagues. The owner alone manages accounts and sees activity and access history.
+- Verified approvers can invite and approve Baylor colleagues. Those with user management can remove and restore access for non-owner accounts. Only the owner can manage permissions and view activity and access history.
 - See [Access and onboarding](docs/ACCESS.md) for the access service, emulator tests and release procedure.
 
 ### Person directory configs

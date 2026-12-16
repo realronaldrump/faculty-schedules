@@ -37,44 +37,30 @@ export const buildActivityActor = ({ user, userProfile }) => {
 const buildSessionId = (uid) =>
   `${uid}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
-const canUseSessionStorage = () =>
-  typeof window !== "undefined" && typeof window.sessionStorage !== "undefined";
-
-const readStoredSession = () => {
-  if (!canUseSessionStorage()) return null;
-  try {
-    const raw = window.sessionStorage.getItem(ACTIVITY_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
-    return parsed;
-  } catch (error) {
-    console.warn("Failed to read activity session:", error);
-    return null;
-  }
-};
-
-const writeStoredSession = (session) => {
-  if (!canUseSessionStorage()) return;
-  try {
-    window.sessionStorage.setItem(
-      ACTIVITY_SESSION_STORAGE_KEY,
-      JSON.stringify(session),
-    );
-  } catch (error) {
-    console.warn("Failed to persist activity session:", error);
-  }
-};
-
+// A browser may throw on the storage getter itself. Keep one tab-local
+// session even then, and never share that session across signed-in users.
+let memorySession = null;
 export const getActivitySessionId = (uid) => {
   if (!uid) return "";
-  const existing = readStoredSession();
-  if (existing?.uid === uid && typeof existing?.sessionId === "string") {
-    return existing.sessionId;
+  if (memorySession?.uid === uid) return memorySession.sessionId;
+  let storage;
+  try {
+    storage = typeof window === "undefined" ? null : window.sessionStorage;
+    const saved = JSON.parse(storage?.getItem(ACTIVITY_SESSION_STORAGE_KEY) || "null");
+    if (saved?.uid === uid && typeof saved.sessionId === "string" && saved.sessionId) {
+      memorySession = saved;
+      return saved.sessionId;
+    }
+  } catch {
+    // Storage is disabled or contains an invalid value.
   }
-  const sessionId = buildSessionId(uid);
-  writeStoredSession({ uid, sessionId });
-  return sessionId;
+  memorySession = { uid, sessionId: buildSessionId(uid) };
+  try {
+    storage?.setItem(ACTIVITY_SESSION_STORAGE_KEY, JSON.stringify(memorySession));
+  } catch {
+    // The in-memory copy remains usable if the storage quota is full.
+  }
+  return memorySession.sessionId;
 };
 
 const sanitizeMetadata = (metadata) => {
@@ -304,6 +290,7 @@ export const touchPresence = async ({ actor, currentPage }) => {
 let activityContext = { actor: null, currentPage: "" };
 
 export const setActivityContext = ({ actor = null, currentPage = "" } = {}) => {
+  if (activityContext.actor?.uid !== actor?.uid) lastTrackedAtMs.clear();
   activityContext = { actor, currentPage };
 };
 
@@ -352,7 +339,7 @@ const lastTrackedAtMs = new Map();
 const ACTION_THROTTLE_WINDOW_MS = 30 * 1000;
 
 export const trackActionThrottled = (actionKey, metadata = {}) => {
-  if (!actionKey) return;
+  if (!actionKey || !activityContext.actor?.uid || !activityContext.currentPage) return;
   const now = Date.now();
   if (now - (lastTrackedAtMs.get(actionKey) || 0) < ACTION_THROTTLE_WINDOW_MS) {
     return;

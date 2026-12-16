@@ -1,7 +1,7 @@
 import { toDate, formatDateKeyInTimeZone } from "./activityAnalytics";
 import { enumerateDateKeys } from "./activityRollup";
 import {
-  actionLabel, buildVisits, eventLabel, isOwnerActivity, mergeEventPages, timestampMs,
+  actionLabel, activityIdentities, buildVisits, eventLabel, isOwnerActivity, mergeEventPages, timestampMs,
 } from "./activityExplorer";
 import { getNavigationMeta } from "./navigationMeta";
 import { createActivityExportWriter, ACTIVITY_EXPORT_PART_BYTES, ACTIVITY_EXPORT_MAX_BYTES } from "./activityExportFiles";
@@ -138,8 +138,7 @@ export function buildActivityExport({
       : timestampMs(a.timestamp) - timestampMs(b.timestamp);
     return timeOrder || String(a.id).localeCompare(String(b.id));
   });
-  const identities = new Map();
-  [...rows, ...events].forEach((row) => identities.set(row.uid, { ...identities.get(row.uid), ...row }));
+  const identities = activityIdentities([...rows, ...events]);
   const missingDetailRows = eligibleRows.filter((row) => numeric(row.pageEnterCount) > 0 && !row.topPagesDetailed?.length).length;
   const failures = buildFailureRows(rows, events, identities);
   const userDays = rows.map((row) => ({

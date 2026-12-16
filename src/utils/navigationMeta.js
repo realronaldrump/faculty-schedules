@@ -20,6 +20,12 @@ const buildNavigationMetaLookup = () => {
       const pageLabel = child?.label || child?.path;
       registerPage(child?.path, sectionLabel, pageLabel);
       registerPage(child?.canonicalId, sectionLabel, pageLabel);
+      for (const tab of child.sidebarChildren || []) {
+        if (tab.defaultForParent || !tab.path?.includes("?tab=")) continue;
+        const id = tab.activityId || tab.path;
+        registerPage(id, sectionLabel, tab.label);
+        lookup.set(tab.path, lookup.get(id));
+      }
     });
   });
 
@@ -27,6 +33,14 @@ const buildNavigationMetaLookup = () => {
 };
 
 const NAVIGATION_META_LOOKUP = buildNavigationMetaLookup();
+
+// Only registered tabs can change the reporting ID. Never record parameters
+// such as a person's name, a filter, or an email action code.
+export const activityPageId = (route, search = "") => {
+  const [path, query] = String(route || "").split("?");
+  const tab = new URLSearchParams(search || query).get("tab");
+  return (tab && NAVIGATION_META_LOOKUP.get(path + "?tab=" + tab)?.pageId) || path;
+};
 
 const humanizePageId = (pageId) =>
   String(pageId || "")

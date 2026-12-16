@@ -1,7 +1,20 @@
 import { auth } from "../firebase";
+import { trackFailure } from "./activityTracking";
 
-export const accessAction = (action, input, user) =>
-  authenticatedRequest("/api/access", action, input, user);
+export async function accessAction(action, input, user = auth.currentUser) {
+  try {
+    return await authenticatedRequest("/api/access", action, input, user);
+  } catch (error) {
+    // Never include the address, decision, or response body in activity reports.
+    const unavailable = error.status >= 500 || error.name === "TimeoutError" ||
+      error.code === "auth/network-request-failed" || error instanceof TypeError;
+    if (unavailable && user && auth.currentUser === user) {
+      trackFailure("access_update", { code: "unavailable" });
+    }
+    throw error;
+  }
+}
+
 export async function authenticatedRequest(endpoint, action, input = {}, user = auth.currentUser) {
   if (!user || user !== auth.currentUser) throw new Error("Please sign in again.");
   const token = await user.getIdToken();
@@ -13,7 +26,9 @@ export async function authenticatedRequest(endpoint, action, input = {}, user = 
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.state) {
-    throw new Error(data?.error || "Couldn’t confirm the change. Check your connection and try again.");
+    const error = new Error(data?.error || "Couldn’t confirm the change. Check your connection and try again.");
+    error.status = response.status;
+    throw error;
   }
   return data;
 }

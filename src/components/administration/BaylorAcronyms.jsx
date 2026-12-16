@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { db } from "../../firebase";
+import { acronymFields } from "../../utils/acronyms";
 import PageHeader from "../shared/PageHeader";
 import ComboboxDropdown from "../ComboboxDropdown";
 import {
@@ -44,7 +45,7 @@ const BaylorAcronyms = () => {
     try {
       const data = await getDocs(acronymsCollectionRef);
       const acronymsData = data.docs.map((doc) => ({
-        ...doc.data(),
+        ...acronymFields(doc.data()),
         id: doc.id,
       }));
       const sortKey = (value) => (value ?? "").toString().toLowerCase();
@@ -85,7 +86,7 @@ const BaylorAcronyms = () => {
   };
 
   const handleAddAcronym = async () => {
-    if (!newAcronym.acronym || !newAcronym.standsFor || !newAcronym.category) {
+    if (!newAcronym.acronym.trim() || !newAcronym.standsFor.trim() || !newAcronym.category.trim()) {
       showNotification(
         "error",
         "Validation Error",
@@ -111,13 +112,7 @@ const BaylorAcronyms = () => {
 
     setIsSubmitting(true);
     try {
-      const acronymData = {
-        ...newAcronym,
-        acronym: newAcronym.acronym.trim(),
-        standsFor: newAcronym.standsFor.trim(),
-        description: newAcronym.description.trim(),
-        category: newAcronym.category.trim(),
-      };
+      const acronymData = acronymFields(newAcronym);
 
       const docRef = await addDoc(acronymsCollectionRef, acronymData);
       const newlyAdded = { ...acronymData, id: docRef.id };
@@ -169,6 +164,10 @@ const BaylorAcronyms = () => {
   };
 
   const handleUpdateAcronym = async (id) => {
+    if (!editedAcronym.acronym.trim() || !editedAcronym.standsFor.trim()) {
+      showNotification("error", "Missing details", "Enter the acronym and what it stands for.");
+      return;
+    }
     const isDuplicate = acronyms.some(
       (acronym) =>
         acronym.id !== id &&
@@ -189,14 +188,9 @@ const BaylorAcronyms = () => {
     try {
       const originalAcronym = acronyms.find((acro) => acro.id === id);
       const acronymDoc = doc(db, "baylorAcronyms", id);
-      const finalEditedAcronym = {
-        ...editedAcronym,
-        acronym: editedAcronym.acronym.trim(),
-        standsFor: editedAcronym.standsFor.trim(),
-        description: editedAcronym.description.trim(),
-        category: editedAcronym.category.trim(),
-      };
-      await updateDoc(acronymDoc, finalEditedAcronym);
+      const fields = acronymFields(editedAcronym);
+      const finalEditedAcronym = { id, ...fields };
+      await updateDoc(acronymDoc, fields);
 
       // Log the change
       await logUpdate(
@@ -290,6 +284,7 @@ const BaylorAcronyms = () => {
           <input
             type="text"
             name="acronym"
+            aria-label="Acronym"
             value={newAcronym.acronym}
             onChange={handleInputChange}
             placeholder="Acronym (e.g., HSD)"
@@ -298,6 +293,7 @@ const BaylorAcronyms = () => {
           <input
             type="text"
             name="standsFor"
+            aria-label="Stands for"
             value={newAcronym.standsFor}
             onChange={handleInputChange}
             placeholder="Stands For"
@@ -306,6 +302,7 @@ const BaylorAcronyms = () => {
           <input
             type="text"
             name="description"
+            aria-label="Description"
             value={newAcronym.description}
             onChange={handleInputChange}
             placeholder="Description/Context"
@@ -372,6 +369,7 @@ const BaylorAcronyms = () => {
                             <input
                               type="text"
                               name="acronym"
+                              aria-label="Edit acronym"
                               value={editedAcronym.acronym}
                               onChange={handleEditedInputChange}
                               className="input-style w-full"
@@ -381,6 +379,7 @@ const BaylorAcronyms = () => {
                             <input
                               type="text"
                               name="standsFor"
+                              aria-label="Edit meaning"
                               value={editedAcronym.standsFor}
                               onChange={handleEditedInputChange}
                               className="input-style w-full"
@@ -390,6 +389,7 @@ const BaylorAcronyms = () => {
                             <input
                               type="text"
                               name="description"
+                              aria-label="Edit description"
                               value={editedAcronym.description}
                               onChange={handleEditedInputChange}
                               className="input-style w-full"
@@ -398,6 +398,7 @@ const BaylorAcronyms = () => {
                           <td className="px-4 py-3 text-right">
                             <div className="flex justify-end space-x-2">
                               <button
+                                aria-label={`Save ${acronym.acronym}`}
                                 onClick={() => handleUpdateAcronym(acronym.id)}
                                 disabled={isSubmitting}
                                 className="btn-icon-primary"
@@ -405,6 +406,7 @@ const BaylorAcronyms = () => {
                                 <Save size={18} />
                               </button>
                               <button
+                                aria-label="Cancel edit"
                                 onClick={handleCancelEdit}
                                 disabled={isSubmitting}
                                 className="btn-icon-secondary"
@@ -452,12 +454,14 @@ const BaylorAcronyms = () => {
                             ) : (
                               <div className="flex justify-end space-x-2">
                                 <button
+                                  aria-label={`Edit ${acronym.acronym}`}
                                   onClick={() => handleEdit(acronym)}
                                   className="btn-icon-secondary"
                                 >
                                   <Edit size={16} />
                                 </button>
                                 <button
+                                  aria-label={`Delete ${acronym.acronym}`}
                                   onClick={() =>
                                     setConfirmingDeleteId(acronym.id)
                                   }

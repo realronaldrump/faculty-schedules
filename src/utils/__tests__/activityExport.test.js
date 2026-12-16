@@ -120,6 +120,14 @@ describe("detailed activity export", () => {
     expect(records(built, "events").map((item) => item.id)).toEqual(["z-earlier", "a-later"]);
     expect(table(built, "events")[0]).toMatchObject({ timestamp_seconds: String(seconds), timestamp_nanoseconds: "100" });
   });
+  it("exports current names even when the last loaded event predates a name correction", () => {
+    const built = buildActivityExport(options({
+      history: { rows: [{ ...event, displayName: "placeholder" }], coverage },
+    }));
+    expect(table(built, "users")[0].display_name).toBe("Staff Person");
+    expect(records(built, "events")[0].displayName).toBe("placeholder");
+  });
+
   it("preserves text in JSONL and protects spreadsheet formulas in CSV", () => {
     const built = buildActivityExport(options({ history: { rows: [{ ...event, displayName: '=HYPERLINK("example")', metadata: { text: "comma, newline\n雪" } }], coverage } }));
     expect(records(built, "events")[0].displayName).toBe('=HYPERLINK("example")');

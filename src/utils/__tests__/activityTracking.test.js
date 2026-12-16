@@ -19,11 +19,15 @@ vi.mock("firebase/firestore", () => ({
 }));
 
 import {
+  getActivitySessionId,
+  trackActionThrottled,
   logUserActivityEvent,
   recordActivityDuration,
   setActivityContext,
   trackFailure,
 } from "../activityTracking";
+
+import { activityPageId, getNavigationMeta } from "../navigationMeta";
 
 const actor = {
   uid: "owner",
@@ -42,6 +46,39 @@ describe("activityTracking writes", () => {
     firestoreMocks.setDoc.mockClear();
     window.sessionStorage.clear();
     setActivityContext();
+  });
+
+  it("keeps a stable session for one person even when storage access throws", () => {
+    const blocked = vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("Storage blocked", "SecurityError");
+    });
+    try {
+      const first = getActivitySessionId("first");
+      expect(getActivitySessionId("first")).toEqual(first);
+      expect(getActivitySessionId("second")).not.toEqual(first);
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
+  it("allows the next user’s first action in a shared tab", () => {
+    for (const uid of ["first", "first", "second"]) {
+      setActivityContext({ actor: { ...actor, uid }, currentPage: "dashboard" });
+      trackActionThrottled("export_complete");
+    }
+    expect(firestoreMocks.addDoc.mock.calls.map(([, event]) => event.uid)).toEqual(["first", "second"]);
+  });
+
+  it.each([
+    ["scheduling/rooms?tab=browse", "scheduling/rooms", "Rooms"],
+    ["scheduling/rooms?tab=reservations", "scheduling/rooms?tab=reservations", "Reservations"],
+    ["scheduling/faculty?tab=availability", "scheduling/faculty?tab=availability", "Availability"],
+    ["scheduling/faculty?tab=meetings", "scheduling/faculty?tab=meetings", "Group Meetings"],
+    ["scheduling/student-workers?tab=payroll", "analytics/student-worker-analytics", "Payroll"],
+    ["scheduling/rooms?tab=private&person=someone", "scheduling/rooms", "Rooms"],
+    ["admin/user-activity?person=someone", "admin/user-activity", "User Activity"],
+  ])("uses only registered activity labels for %s", (route, pageId, pageLabel) => {
+    expect(getNavigationMeta(activityPageId(route))).toMatchObject({ pageId, pageLabel });
   });
 
   it("records navigation as a page view and transition without inventing time", async () => {

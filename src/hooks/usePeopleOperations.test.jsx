@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   loadPeople: vi.fn(),
   logUpdate: vi.fn(),
   showNotification: vi.fn(),
+  trackFailure: vi.fn(),
 }));
 
 vi.mock("../firebase", () => ({
@@ -39,6 +40,8 @@ vi.mock("firebase/firestore", () => ({
   updateDoc: mocks.updateDoc,
   where: vi.fn(),
 }));
+
+vi.mock("../utils/activityTracking", () => ({ trackFailure: mocks.trackFailure }));
 
 vi.mock("../utils/changeLogger", () => ({
   logCreate: vi.fn(),
@@ -161,6 +164,7 @@ describe("student save outcomes", () => {
     mocks.updateDoc.mockRejectedValueOnce(error);
     const { result } = renderHook(() => usePeopleOperations());
     await expect(result.current.handleStudentUpdate(student)).rejects.toBe(error);
+    expect(mocks.trackFailure).toHaveBeenCalledWith("directory_save", error);
     expect(mocks.loadPeople).not.toHaveBeenCalled();
     expect(mocks.showNotification.mock.calls.some(([type]) => type === "success")).toBe(false);
   });
@@ -204,10 +208,13 @@ describe("directory save outcomes", () => {
 
   it.each(["handleStaffUpdate", "handleFacultyUpdate"])("returns a failed %s write to the draft", async (method) => {
     const { result } = renderHook(() => usePeopleOperations());
-    mocks.updateDoc.mockRejectedValueOnce(new Error("Offline"));
+    const offline = Object.assign(new Error("Offline"), { code: "unavailable" });
+    mocks.updateDoc.mockRejectedValueOnce(offline);
     expect(await result.current[method](person)).toBe(false);
+    expect(mocks.trackFailure).toHaveBeenCalledWith("directory_save", offline);
     expect(mocks.loadPeople).not.toHaveBeenCalled();
     expect(await result.current[method]({ name: "No Identifier" })).toBe(false);
+    expect(mocks.trackFailure).toHaveBeenCalledTimes(1);
     expect(mocks.setDoc).not.toHaveBeenCalled();
     expect(mocks.showNotification.mock.calls.some(([type]) => type === "success")).toBe(false);
   });
@@ -216,6 +223,7 @@ describe("directory save outcomes", () => {
     const { result } = renderHook(() => usePeopleOperations());
     mocks.loadPeople.mockRejectedValueOnce(new Error("Refresh offline"));
     expect(await result.current[method](person)).toBe(true);
+    expect(mocks.trackFailure).not.toHaveBeenCalled();
     expect(mocks.updateDoc).toHaveBeenCalledTimes(1);
     expect(mocks.showNotification).toHaveBeenCalledWith("warning", "Changes saved", expect.stringContaining("refresh"));
   });

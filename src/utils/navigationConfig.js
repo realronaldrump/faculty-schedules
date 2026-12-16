@@ -239,6 +239,8 @@ const sections = [
             keywords: "student worker analytics wages payroll",
             label: "Payroll",
             path: "scheduling/student-workers?tab=payroll",
+            // Keep historic payroll reports attached to the same feature.
+            activityId: "analytics/student-worker-analytics",
             description: "Review payroll insights for student workers.",
             icon: BarChart3,
           },

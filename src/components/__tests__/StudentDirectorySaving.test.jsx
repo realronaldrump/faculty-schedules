@@ -62,7 +62,7 @@ vi.mock("../../contexts/PeopleContext", () => ({ usePeople: () => ({ loadPeople:
 vi.mock("../../contexts/UIContext", () => ({ useUI: () => ({ showNotification: store.notification }) }));
 vi.mock("../../contexts/AppConfigContext", () => ({ useAppConfig: () => ({ buildingConfigVersion: 0 }) }));
 vi.mock("../../contexts/AuthContext.jsx", () => ({ useAuth: () => ({ user: null, userProfile: null }) }));
-vi.mock("../../utils/activityTracking", () => ({ buildActivityActor: () => null, logUserActivityEvent: vi.fn() }));
+vi.mock("../../utils/activityTracking", () => ({ buildActivityActor: () => null, logUserActivityEvent: vi.fn(), trackFailure: vi.fn() }));
 vi.mock("../../utils/tutorialProgress", () => ({ markTutorialCompleted: vi.fn(), markTutorialStarted: vi.fn(), resetTutorialProgress: vi.fn(), subscribeTutorialProgress: vi.fn(), updateTutorialStep: vi.fn() }));
 vi.mock("../../utils/changeLogger", () => ({ logCreate: vi.fn(), logUpdate: vi.fn(), logDelete: vi.fn() }));
 vi.mock("../../utils/dataHygiene", () => ({ deletePersonSafely: async (id) => { store.deleted.push(id); store.documents.delete(id); } }));

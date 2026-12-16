@@ -9,6 +9,7 @@ import {
   touchPresence,
 } from "../utils/activityTracking";
 import { canViewPage } from "../utils/owner";
+import { activityPageId } from "../utils/navigationMeta";
 
 // Keep "Active now" honest for users who read one page for a while. Presence-only
 // write, gated to a visible tab, so it stays cheap on the free tier.
@@ -19,10 +20,12 @@ const MIN_DURATION_FLUSH_MS = 1000;
 const defaultLastEvent = { pageId: "", timestampMs: 0 };
 
 const useUserActivityTracker = ({
-  currentPage,
+  currentPage: routePage,
+  search = "",
   isAuthenticated,
 } = {}) => {
   const { user, userProfile, loading, isOwner, delegated } = useAuth();
+  const currentPage = activityPageId(routePage, search);
   const sessionIdRef = useRef("");
   const lastEventRef = useRef(defaultLastEvent);
 
@@ -40,7 +43,7 @@ const useUserActivityTracker = ({
 
   // Non-owners are redirected away from owner-only pages; don't log those.
   const hasPageAccess =
-    Boolean(currentPage) && canViewPage(currentPage, { isOwner, delegated });
+    Boolean(routePage) && canViewPage(routePage, { isOwner, delegated });
 
   useEffect(() => {
     if (!isAuthenticated || loading || !user?.uid) {
@@ -58,11 +61,11 @@ const useUserActivityTracker = ({
   // trackAction(actionKey) from anywhere without actor/page plumbing.
   useEffect(() => {
     setActivityContext(
-      isAuthenticated && !loading && actor
+      isAuthenticated && !loading && hasPageAccess && actor
         ? { actor, currentPage }
         : { actor: null, currentPage: "" },
     );
-  }, [actor, currentPage, isAuthenticated, loading]);
+  }, [actor, currentPage, isAuthenticated, loading, hasPageAccess]);
 
   useEffect(() => () => setActivityContext(), []);
 

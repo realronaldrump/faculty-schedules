@@ -161,6 +161,7 @@ function App() {
 
   useUserActivityTracker({
     currentPage,
+    search: location.search,
     isAuthenticated: Boolean(user),
   });
 

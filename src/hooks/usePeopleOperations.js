@@ -20,6 +20,7 @@ import {
   where,
   FieldPath,
 } from "firebase/firestore";
+import { trackFailure } from "../utils/activityTracking";
 import { logCreate, logUpdate, logDelete } from "../utils/changeLogger";
 import { useData } from "../contexts/DataContext";
 import { usePeople } from "../contexts/PeopleContext";
@@ -393,6 +394,7 @@ const usePeopleOperations = () => {
         );
         return true;
       } catch (error) {
+        trackFailure("directory_save", error);
         console.error("❌ Error updating faculty:", error);
         const errorMessage = !facultyToUpdate.id
           ? "Failed to add faculty member. Please try again."
@@ -558,6 +560,7 @@ const usePeopleOperations = () => {
         );
         return true;
       } catch (error) {
+        trackFailure("directory_save", error);
         console.error("❌ Error updating staff:", error);
         showNotification(
           "error",
@@ -679,7 +682,9 @@ const usePeopleOperations = () => {
               "Missing Identifier",
               "New people records require at least one identifier (email, Baylor ID, or CLSS instructor ID).",
             );
-            throw new Error("New student workers require an email, Baylor ID, or CLSS instructor ID.");
+            throw Object.assign(new Error("New student workers require an email, Baylor ID, or CLSS instructor ID."), {
+              code: "missing-identifier",
+            });
           }
 
           await setDoc(studentRef, createPayload);
@@ -739,6 +744,7 @@ const usePeopleOperations = () => {
         );
         return { id: studentRef.id, refreshFailed };
       } catch (error) {
+        if (error?.code !== "missing-identifier") trackFailure("directory_save", error);
         console.error("❌ Error updating student:", error);
         const isPermission =
           error &&

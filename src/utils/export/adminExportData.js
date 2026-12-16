@@ -7,6 +7,7 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "../../firebase";
+import { acronymFields } from "../acronyms";
 import {
   DIRECTOR_ROLES,
   buildDirectorIndex,
@@ -1040,10 +1041,7 @@ const buildBaylorAcronymRows = ({ baylorAcronyms = [] }) =>
   baylorAcronyms
     .map((item) => ({
       recordId: item.id || "",
-      acronym: item.acronym || "",
-      standsFor: item.standsFor || "",
-      category: item.category || "",
-      description: item.description || "",
+      ...acronymFields(item),
     }))
     .sort(
       (a, b) =>

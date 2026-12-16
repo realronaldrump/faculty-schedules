@@ -77,10 +77,11 @@ describe("useUserActivityTracker", () => {
   it("does not log owner-only pages for other accounts", async () => {
     authState = { ...buildAuthState(), isOwner: false };
     renderHook(() =>
-      useUserActivityTracker({ currentPage: "admin/accounts", isAuthenticated: true }),
+      useUserActivityTracker({ currentPage: "admin/accounts", search: "?tab=payroll", isAuthenticated: true }),
     );
     await act(async () => {});
     expect(trackingMocks.logUserActivityEvent).not.toHaveBeenCalled();
+    expect(trackingMocks.setActivityContext).toHaveBeenLastCalledWith({ actor: null, currentPage: "" });
   });
 
   it("records the prior page when the route really changes", async () => {
@@ -104,6 +105,24 @@ describe("useUserActivityTracker", () => {
         previousPage: "dashboard",
       }),
     );
+  });
+
+  it("tracks switches to Payroll without treating unrelated filters as visits", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const { rerender } = renderHook((search) => useUserActivityTracker({
+      currentPage: "scheduling/student-workers", search, isAuthenticated: true,
+    }), { initialProps: "?tab=schedule" });
+    now.mockReturnValue(61000);
+    rerender("?tab=payroll&private=never-report");
+    rerender("?private=changed&tab=payroll");
+    expect(trackingMocks.logUserActivityEvent.mock.calls.map(([event]) => event.currentPage))
+      .toEqual(["scheduling/student-workers", "analytics/student-worker-analytics"]);
+    expect(trackingMocks.recordActivityDuration).toHaveBeenCalledWith(expect.objectContaining({
+      currentPage: "scheduling/student-workers", durationMinutes: 1,
+    }));
+    expect(trackingMocks.setActivityContext).toHaveBeenLastCalledWith(expect.objectContaining({
+      currentPage: "analytics/student-worker-analytics",
+    }));
   });
 
   it("records elapsed time separately while the page stays visible", async () => {

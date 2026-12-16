@@ -29,6 +29,7 @@ export const WORKFLOW_LABELS = {
   reservation_save: "Reservation save",
   reservation_cancel: "Reservation cancellation",
   directory_save: "Directory save",
+  access_update: "Dashboard access",
   schedule_save: "Schedule save",
 };
 
@@ -144,6 +145,29 @@ const finish = (target) => ({
   topActions: actionRows(target.actions),
 });
 
+// A profile can be renamed between visits. Resolve labels for the current
+// report from the most recent non-empty fields, leaving history as recorded.
+export function activityIdentities(rows) {
+  const people = new Map();
+  const newer = (row, previous) =>
+    !previous || row.dateKey > previous.dateKey ||
+    (row.dateKey === previous.dateKey &&
+      timestampMs(row.timestamp ?? row.lastSeenAt) >= timestampMs(previous.timestamp ?? previous.lastSeenAt));
+  for (const row of rows) {
+    const fields = people.get(row.uid) || {};
+    for (const field of ["displayName", "email"]) {
+      if (typeof row[field] === "string" && row[field].trim() && newer(row, fields[field])) {
+        fields[field] = row;
+      }
+    }
+    people.set(row.uid, fields);
+  }
+  const identities = new Map();
+  for (const [uid, fields] of people)
+    identities.set(uid, { uid, displayName: fields.displayName?.displayName, email: fields.email?.email });
+  return identities;
+}
+
 // Use per-person daily summaries for every total. Excluding the owner or drilling
 // into a feature must never leave unfiltered app-wide totals on the screen.
 export const buildUsageModel = ({
@@ -165,6 +189,7 @@ export const buildUsageModel = ({
       row.dateKey <= endDateKey &&
       (!person || row.uid === person),
   );
+  const identities = activityIdentities(selected);
   const people = new Map();
   const features = new Map();
   const dayMap = new Map();
@@ -176,9 +201,10 @@ export const buildUsageModel = ({
       (page) => !feature || page.pageId === feature,
     );
     if (feature && !pages.length) continue;
+    const identity = identities.get(row.uid);
     const user = people.get(row.uid) || {
-      ...entity(row.uid, row.displayName || row.email || "Unknown person"),
-      email: row.email || "",
+      ...entity(row.uid, identity.displayName || identity.email || "Unknown person"),
+      email: identity.email || "",
     };
     const day = dayMap.get(row.dateKey) || {
       dateKey: row.dateKey,
